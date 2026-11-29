@@ -576,16 +576,16 @@ function PlanSettings({
             <Input id="plan-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </FormField>
           <FormField label="시작 Day" htmlFor="plan-start-day" required>
-            <Input id="plan-start-day" type="number" min={1} value={startDay} onChange={(e) => setStartDay(e.target.value)} className="tabular-nums" />
+            <Input id="plan-start-day" inputMode="numeric" autoComplete="off" value={startDay} onChange={(e) => setStartDay(e.target.value)} className="tabular-nums" />
           </FormField>
         </div>
         {plan && (
           <div className="grid grid-cols-2 gap-x3">
             <FormField label="일일 통과 기준" htmlFor="plan-daily" hint={`반 기본 ${course?.dailyPassScore ?? "—"}점`}>
-              <Input id="plan-daily" type="number" min={0} max={100} value={daily} onChange={(e) => setDaily(e.target.value)} className="tabular-nums" />
+              <Input id="plan-daily" inputMode="numeric" autoComplete="off" value={daily} onChange={(e) => setDaily(e.target.value)} className="tabular-nums" />
             </FormField>
             <FormField label="주간 통과 기준" htmlFor="plan-weekly" hint={`반 기본 ${course?.weeklyPassScore ?? "—"}점`}>
-              <Input id="plan-weekly" type="number" min={0} max={100} value={weekly} onChange={(e) => setWeekly(e.target.value)} className="tabular-nums" />
+              <Input id="plan-weekly" inputMode="numeric" autoComplete="off" value={weekly} onChange={(e) => setWeekly(e.target.value)} className="tabular-nums" />
             </FormField>
           </div>
         )}

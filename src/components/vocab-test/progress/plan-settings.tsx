@@ -244,16 +244,16 @@ function CourseDialog({
           )}
           <div className="grid grid-cols-2 gap-x3">
             <FormField label="일일 통과 기준(점)" htmlFor="course-daily" required>
-              <Input id="course-daily" type="number" min={0} max={100} value={daily} onChange={(e) => setDaily(e.target.value)} className="tabular-nums" />
+              <Input id="course-daily" inputMode="numeric" autoComplete="off" value={daily} onChange={(e) => setDaily(e.target.value)} className="tabular-nums" />
             </FormField>
             <FormField label="주간 통과 기준(점)" htmlFor="course-weekly" required>
-              <Input id="course-weekly" type="number" min={0} max={100} value={weekly} onChange={(e) => setWeekly(e.target.value)} className="tabular-nums" />
+              <Input id="course-weekly" inputMode="numeric" autoComplete="off" value={weekly} onChange={(e) => setWeekly(e.target.value)} className="tabular-nums" />
             </FormField>
             <FormField label="일일 문항 수" htmlFor="course-daily-q" hint="비우면 그 Day 단어 전부">
-              <Input id="course-daily-q" type="number" min={1} value={dailyQ} onChange={(e) => setDailyQ(e.target.value)} className="tabular-nums" />
+              <Input id="course-daily-q" inputMode="numeric" autoComplete="off" value={dailyQ} onChange={(e) => setDailyQ(e.target.value)} className="tabular-nums" />
             </FormField>
             <FormField label="주간 점검 문항 수" htmlFor="course-weekly-q" required>
-              <Input id="course-weekly-q" type="number" min={1} value={weeklyQ} onChange={(e) => setWeeklyQ(e.target.value)} className="tabular-nums" />
+              <Input id="course-weekly-q" inputMode="numeric" autoComplete="off" value={weeklyQ} onChange={(e) => setWeeklyQ(e.target.value)} className="tabular-nums" />
             </FormField>
             <FormField label="출제 유형" required>
               <Select value={direction} onValueChange={(v) => setDirection(v as VocabExamDirection)}>
@@ -266,7 +266,7 @@ function CourseDialog({
               </Select>
             </FormField>
             <FormField label="문항당 제한시간(초)" htmlFor="course-seconds" hint="0 = 무제한">
-              <Input id="course-seconds" type="number" min={0} max={600} value={seconds} onChange={(e) => setSeconds(e.target.value)} className="tabular-nums" />
+              <Input id="course-seconds" inputMode="numeric" autoComplete="off" value={seconds} onChange={(e) => setSeconds(e.target.value)} className="tabular-nums" />
             </FormField>
           </div>
           {course && (
@@ -349,7 +349,7 @@ function AssignDialog({
               <Input id="assign-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             </FormField>
             <FormField label="시작 Day" htmlFor="assign-day" required hint="이미 앞부분을 공부했다면">
-              <Input id="assign-day" type="number" min={1} value={startDay} onChange={(e) => setStartDay(e.target.value)} className="tabular-nums" />
+              <Input id="assign-day" inputMode="numeric" autoComplete="off" value={startDay} onChange={(e) => setStartDay(e.target.value)} className="tabular-nums" />
             </FormField>
           </div>
           <div className="flex flex-wrap items-center gap-x2">

@@ -261,7 +261,7 @@ export function VocabExamCreator({
                 <Input id="vocab-due-date" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
               </FormField>
               <FormField label="통과 기준(점)" htmlFor="vocab-pass-score" hint="비워 두면 기준 없음">
-                <Input id="vocab-pass-score" type="number" min={0} max={100} value={passScore}
+                <Input id="vocab-pass-score" inputMode="numeric" autoComplete="off" value={passScore}
                   onChange={(e) => setPassScore(e.target.value)} placeholder="예: 90" className="tabular-nums" />
               </FormField>
             </div>
