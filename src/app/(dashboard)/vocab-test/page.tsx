@@ -13,6 +13,9 @@ import { EmptyState, PageHeader, SearchField, Section, StatusBadge } from "@/com
 import { VocabTestBoard } from "@/components/vocab-test/vocab-test-board";
 import { VocabOnlinePanel } from "@/components/vocab-test/vocab-online-panel";
 import { offlineStudentWhere } from "@/lib/student-filters";
+import { VocabProgressPanel } from "@/components/vocab-test/progress/progress-panel";
+import { getVocabProgressBoard, todayKey } from "@/lib/vocab-plan-core";
+import { DEFAULT_WEEKDAY_RULES, addDays, dateFromKey, dateKeyOf, parseWeekdayRules, weekdaysOn } from "@/lib/vocab-plan";
 import { matchesSearch } from "@/lib/utils";
 
 export default async function VocabTestPage({
@@ -26,7 +29,11 @@ export default async function VocabTestPage({
   const sp = await searchParams;
   const q = sp.q?.trim().slice(0, 50) ?? "";
 
-  const [studentsRaw, enrollments, scores, books, unitRows, exams, rosterStudents] =
+  const today = todayKey();
+  const [
+    studentsRaw, enrollments, scores, books, unitRows, exams, rosterStudents,
+    progressBoard, courseRows, closedRows, planEnrollments, pendingDeferrals,
+  ] =
     await Promise.all([
       // 화면이 읽는 필드만 select (egress 절감)
       prisma.student.findMany({
@@ -64,7 +71,9 @@ export default async function VocabTestPage({
       }),
       prisma.vocabBookEntry.groupBy({ by: ["bookId", "unit"], _count: { _all: true } }),
       // examsForClient 가 쓰는 필드만 — entryIds(문항 id 배열)·응시 UA 등 제외 (egress 절감)
+      // 선생님이 낸 시험만 — 진도 시험(DAILY·WEEKLY)과 그 재시험은 「진도 관리」 탭에서 본다
       prisma.vocabExam.findMany({
+        where: { kind: "EXTRA" },
         orderBy: { createdAt: "desc" },
         take: 100,
         select: {
@@ -96,6 +105,27 @@ export default async function VocabTestPage({
         orderBy: [{ isOnlineManaged: "desc" }, { grade: "asc" }, { name: "asc" }],
         select: { id: true, name: true, grade: true, school: true, isOnlineManaged: true },
       }),
+      getVocabProgressBoard(today),
+      prisma.vocabCourse.findMany({
+        orderBy: [{ isArchived: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true, name: true, bookId: true, weekdayRules: true, dailyPassScore: true, weeklyPassScore: true,
+          dailyQuestions: true, weeklyQuestions: true, direction: true, perQuestionSeconds: true, isArchived: true,
+          book: { select: { name: true } },
+          enrollments: { where: { isActive: true, student: { status: "ACTIVE" } }, select: { studentId: true } },
+        },
+      }),
+      // 지난 휴무일은 한 달치만 (참고용)
+      prisma.vocabClosedDay.findMany({
+        where: { date: { gte: dateFromKey(addDays(today, -30)) } },
+        orderBy: { date: "asc" },
+        select: { date: true, label: true },
+      }),
+      prisma.vocabTestEnrollment.findMany({
+        where: { isActive: true, courseId: { not: null } },
+        select: { studentId: true, courseId: true, startDate: true },
+      }),
+      prisma.vocabDeferral.count({ where: { status: "PENDING" } }),
     ]);
 
   const students = [...studentsRaw].sort((a, b) => {
@@ -145,6 +175,36 @@ export default async function VocabTestPage({
     units: unitsByBook[b.id] ?? [],
   }));
 
+  const coursesForClient = courseRows.map((c) => {
+    const rules = parseWeekdayRules(c.weekdayRules) ?? DEFAULT_WEEKDAY_RULES;
+    const next = rules.find((r) => r.from > today) ?? null;
+    return {
+      id: c.id,
+      name: c.name,
+      bookId: c.bookId,
+      bookName: c.book.name,
+      days: weekdaysOn(rules, today),
+      upcoming: next ? { from: next.from, days: next.days } : null,
+      dailyPassScore: c.dailyPassScore,
+      weeklyPassScore: c.weeklyPassScore,
+      dailyQuestions: c.dailyQuestions,
+      weeklyQuestions: c.weeklyQuestions,
+      direction: c.direction,
+      perQuestionSeconds: c.perQuestionSeconds,
+      isArchived: c.isArchived,
+      studentIds: c.enrollments.map((e) => e.studentId),
+    };
+  });
+  const planByStudent = new Map(planEnrollments.map((e) => [e.studentId, e]));
+  const planStudents = students.map((s) => ({
+    id: s.id,
+    name: s.name,
+    grade: s.grade,
+    seat: s.seat,
+    courseId: planByStudent.get(s.id)?.courseId ?? null,
+    startDate: planByStudent.get(s.id)?.startDate ? dateKeyOf(planByStudent.get(s.id)!.startDate!) : null,
+  }));
+
   const examsForClient = exams.map((e) => ({
     id: e.id,
     title: e.title,
@@ -172,7 +232,7 @@ export default async function VocabTestPage({
         title="영단어 시험"
         description="온라인 시험 출제·응시 결과와 오프라인 종이시험 성적을 함께 관리해요."
       />
-      <Tabs defaultValue={sp.tab === "noshow" || q ? "noshow" : "online"}>
+      <Tabs defaultValue={sp.tab === "progress" ? "progress" : sp.tab === "noshow" || q ? "noshow" : "online"}>
         <TabsList>
           <TabsTrigger value="online">온라인 시험</TabsTrigger>
           <TabsTrigger value="offline">오프라인 성적</TabsTrigger>
@@ -182,12 +242,21 @@ export default async function VocabTestPage({
               <span className="t4-bold tabular-nums text-fg-warning">{noShows.length}</span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="progress">
+            진도 관리
+            {progressBoard.todayStats.missed > 0 && (
+              <span className="t4-bold tabular-nums text-fg-warning">{progressBoard.todayStats.missed}</span>
+            )}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="online" className="mt-x6">
           <VocabOnlinePanel
             books={booksForClient}
             exams={examsForClient}
             students={rosterStudents}
+            courses={coursesForClient
+              .filter((c) => !c.isArchived && c.studentIds.length > 0)
+              .map((c) => ({ id: c.id, name: c.name, studentIds: c.studentIds }))}
             canDeleteExam
           />
         </TabsContent>
@@ -261,6 +330,16 @@ export default async function VocabTestPage({
               </Table>
             )}
           </Section>
+        </TabsContent>
+        <TabsContent value="progress" className="mt-x6">
+          <VocabProgressPanel
+            board={progressBoard}
+            courses={coursesForClient}
+            books={booksForClient.map((b) => ({ id: b.id, name: b.name, isArchived: b.isArchived, dayCount: b.units.length }))}
+            closedDays={closedRows.map((d) => ({ date: dateKeyOf(d.date), label: d.label }))}
+            students={planStudents}
+            pendingDeferrals={pendingDeferrals}
+          />
         </TabsContent>
       </Tabs>
     </>

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { EmptyState, FormField, SearchField, Section, StatusBadge } from "@/components/backoffice/ui";
+import { EmptyState, FilterChip, FormField, SearchField, Section, StatusBadge } from "@/components/backoffice/ui";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { BookOpen, Copy, Send, ClipboardCheck, Check } from "lucide-react";
@@ -30,7 +30,18 @@ const DIRECTION_OPTIONS: { value: VocabExamDirection; label: string }[] = [
 
 type ResultRow = { studentId: string; name: string; token: string; magicLinkToken: string | null };
 
-export function VocabExamCreator({ books, students }: { books: VocabBookSummary[]; students: RosterStudent[] }) {
+/** 반 전체 빠른 선택용 — 진도 반과 그 학생들 */
+export type CourseRoster = { id: string; name: string; studentIds: string[] };
+
+export function VocabExamCreator({
+  books,
+  students,
+  courses = [],
+}: {
+  books: VocabBookSummary[];
+  students: RosterStudent[];
+  courses?: CourseRoster[];
+}) {
   const [isPending, startTransition] = useTransition();
   const activeBooks = books.filter((b) => !b.isArchived);
 
@@ -44,6 +55,9 @@ export function VocabExamCreator({ books, students }: { books: VocabBookSummary[
   const [perQuestionSeconds, setPerQuestionSeconds] = useState("10");
   const [shuffle, setShuffle] = useState(true);
   const [notifyOnSlack, setNotifyOnSlack] = useState(false);
+  const [dueDate, setDueDate] = useState("");
+  const [passScore, setPassScore] = useState("");
+  const [retakeOnFail, setRetakeOnFail] = useState(false);
 
   const [studentQuery, setStudentQuery] = useState("");
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -89,6 +103,10 @@ export function VocabExamCreator({ books, students }: { books: VocabBookSummary[
     const parsedCount = parseInt(questionCount, 10) || 0;
     const parsedSeconds = Math.max(0, parseInt(perQuestionSeconds, 10) || 0);
     if (parsedCount < 1) return toast.error("문항 수를 1 이상 입력하세요");
+    const parsedPass = passScore.trim() === "" ? null : parseInt(passScore, 10);
+    if (parsedPass != null && (Number.isNaN(parsedPass) || parsedPass < 0 || parsedPass > 100)) {
+      return toast.error("통과 기준은 0~100 사이로 입력하세요");
+    }
     const finalTitle = title.trim() || `${book?.name ?? "영단어"} 시험${selectedUnits.length ? ` (${selectedUnits.join(", ")})` : ""}`;
     startTransition(async () => {
       try {
@@ -103,6 +121,9 @@ export function VocabExamCreator({ books, students }: { books: VocabBookSummary[
           shuffle,
           studentIds: selectedStudentIds,
           notifyOnSlack,
+          dueDate: dueDate || null,
+          passScore: parsedPass,
+          retakeOnFail: parsedPass != null && retakeOnFail,
         });
         setResult({ examTitle: finalTitle, rows: res.attempts });
         setSelectedStudentIds([]);
@@ -235,6 +256,16 @@ export function VocabExamCreator({ books, students }: { books: VocabBookSummary[
               </FormField>
             </div>
 
+            <div className="grid grid-cols-2 gap-x3">
+              <FormField label="마감일" htmlFor="vocab-due-date" hint="지나면 학생에게 밀린 과제로 보여요">
+                <Input id="vocab-due-date" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              </FormField>
+              <FormField label="통과 기준(점)" htmlFor="vocab-pass-score" hint="비워 두면 기준 없음">
+                <Input id="vocab-pass-score" type="number" min={0} max={100} value={passScore}
+                  onChange={(e) => setPassScore(e.target.value)} placeholder="예: 90" className="tabular-nums" />
+              </FormField>
+            </div>
+
             <FormField label="시험 이름" htmlFor="vocab-exam-title" hint="비워 두면 단어장·단원 이름으로 자동으로 지어요.">
               <Input id="vocab-exam-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 워드마스터 Day 12~13" />
             </FormField>
@@ -243,6 +274,21 @@ export function VocabExamCreator({ books, students }: { books: VocabBookSummary[
               <label htmlFor="shuffle" className="flex cursor-pointer items-center gap-x2_5 t4-regular text-fg-neutral">
                 <Checkbox id="shuffle" checked={shuffle} onCheckedChange={(c) => setShuffle(!!c)} />
                 단어 순서 섞기
+              </label>
+              <label
+                htmlFor="retake-on-fail"
+                className={cn(
+                  "flex items-center gap-x2_5 t4-regular",
+                  passScore.trim() === "" ? "cursor-not-allowed text-fg-disabled" : "cursor-pointer text-fg-neutral",
+                )}
+              >
+                <Checkbox
+                  id="retake-on-fail"
+                  checked={passScore.trim() !== "" && retakeOnFail}
+                  disabled={passScore.trim() === ""}
+                  onCheckedChange={(c) => setRetakeOnFail(!!c)}
+                />
+                미통과하면 틀린 단어로 재시험
               </label>
               <label htmlFor="slack" className="flex cursor-pointer items-center gap-x2_5 t4-regular text-fg-neutral">
                 <Checkbox id="slack" checked={notifyOnSlack} onCheckedChange={(c) => setNotifyOnSlack(!!c)} />
@@ -267,6 +313,20 @@ export function VocabExamCreator({ books, students }: { books: VocabBookSummary[
           }
         >
           <div className="flex flex-col gap-x3">
+            {courses.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x1_5">
+                <span className="t3-medium text-fg-neutral-muted">반 전체</span>
+                {courses.map((c) => (
+                  <FilterChip
+                    key={c.id}
+                    count={c.studentIds.length}
+                    onClick={() => setSelectedStudentIds((prev) => Array.from(new Set([...prev, ...c.studentIds])))}
+                  >
+                    {c.name}
+                  </FilterChip>
+                ))}
+              </div>
+            )}
             <SearchField
               placeholder="학생 이름 검색"
               value={studentQuery}

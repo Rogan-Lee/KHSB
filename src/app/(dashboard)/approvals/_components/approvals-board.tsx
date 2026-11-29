@@ -4,9 +4,10 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Moon, Wifi, Check, X, type LucideIcon } from "lucide-react";
+import { CalendarClock, Moon, Wifi, Check, X, type LucideIcon } from "lucide-react";
 import { decideNap, type StaffNapView } from "@/actions/nap";
 import { decideNetworkRequest, type StaffNetworkRequestView } from "@/actions/network-requests";
+import { decideVocabDeferralAction, type StaffDeferralView } from "@/actions/vocab-deferral-approvals";
 import { NETWORK_KIND_LABELS } from "@/lib/network-requests";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { matchesSearch } from "@/lib/utils";
@@ -37,6 +38,15 @@ function fmtDateTime(iso: string): string {
     hour12: false,
   });
 }
+
+const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
+/** "YYYY-MM-DD" → "11/20(금)" */
+function fmtDay(d: string): string {
+  const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${WEEKDAY[dow]})`;
+}
+
+const REQUESTER_LABEL: Record<string, string> = { STUDENT: "학생", PARENT: "학부모", STAFF: "직원" };
 
 function RequestStatus({ status }: { status: NapStatus }) {
   return <StatusBadge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</StatusBadge>;
@@ -108,35 +118,42 @@ function Groups<T extends { id: string; status: NapStatus }>({
   );
 }
 
+type Kind = "nap" | "network" | "vocab";
+
 export function ApprovalsBoard({
   tab,
   naps,
   networkRequests,
+  vocabDeferrals,
 }: {
-  tab: "nap" | "network";
+  tab: Kind;
   naps: StaffNapView[];
   networkRequests: StaffNetworkRequestView[];
+  vocabDeferrals: StaffDeferralView[];
 }) {
   const router = useRouter();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const { confirm, dialog } = useConfirmDialog();
-  // 쪽잠·네트워크 탭이 같은 검색어를 쓴다
+  // 쪽잠·네트워크·영단어 탭이 같은 검색어를 쓴다
   const [query, setQuery] = useStickyState("approvals:query", "");
   const searching = query.trim() !== "";
   const shownNaps = naps.filter((n) => matchesSearch(query, n.student.name, n.student.grade));
   const shownNetwork = networkRequests.filter((r) => matchesSearch(query, r.student.name, r.student.grade));
+  const shownVocab = vocabDeferrals.filter((r) => matchesSearch(query, r.student.name, r.student.grade));
 
   const napPending = naps.filter((n) => n.status === "PENDING").length;
   const netPending = networkRequests.filter((r) => r.status === "PENDING").length;
+  const vocabPending = vocabDeferrals.filter((r) => r.status === "PENDING").length;
 
-  function decide(kind: "nap" | "network", id: string, decision: "approve" | "reject") {
+  function decide(kind: Kind, id: string, decision: "approve" | "reject") {
     setBusyId(id);
     startTransition(async () => {
       try {
         if (kind === "nap") await decideNap(id, decision, notes[id]);
-        else await decideNetworkRequest(id, decision);
+        else if (kind === "network") await decideNetworkRequest(id, decision);
+        else await decideVocabDeferralAction(id, decision);
         toast.success(decision === "approve" ? "승인했어요" : "거절했어요");
         router.refresh();
       } catch (e) {
@@ -149,7 +166,7 @@ export function ApprovalsBoard({
 
   // 거절은 되돌릴 수 없어 한 번 더 확인한다. 승인은 바로 처리.
   async function decideWithConfirm(
-    kind: "nap" | "network",
+    kind: Kind,
     id: string,
     decision: "approve" | "reject",
     who: string,
@@ -157,7 +174,12 @@ export function ApprovalsBoard({
     if (decision === "reject") {
       const ok = await confirm({
         title: `${who} 학생의 신청을 거절할까요?`,
-        description: kind === "nap" ? "입력한 메모가 있으면 함께 남아요." : "거절하면 차단이 풀리지 않아요.",
+        description:
+          kind === "nap"
+            ? "입력한 메모가 있으면 함께 남아요."
+            : kind === "network"
+              ? "거절하면 차단이 풀리지 않아요."
+              : "거절하면 일정이 그대로예요. 그날 안 본 시험은 밀린 과제로 남아요.",
         confirmLabel: "거절",
         destructive: true,
       });
@@ -174,6 +196,7 @@ export function ApprovalsBoard({
         items={[
           { value: "nap", label: "쪽잠", href: "/approvals", count: napPending },
           { value: "network", label: "네트워크", href: "/approvals?tab=network", count: netPending },
+          { value: "vocab", label: "영단어 연기", href: "/approvals?tab=vocab", count: vocabPending },
         ]}
       />
 
@@ -187,7 +210,49 @@ export function ApprovalsBoard({
         />
       </Toolbar>
 
-      {tab === "nap" ? (
+      {tab === "vocab" ? (
+        <Groups
+          rows={shownVocab}
+          icon={CalendarClock}
+          emptyTitle={searching && vocabDeferrals.length > 0 ? "검색 결과가 없어요" : "영단어 시험 연기 신청이 없어요"}
+          emptyDescription={
+            searching && vocabDeferrals.length > 0
+              ? "이름이나 학년을 다시 확인해 주세요."
+              : "학생·학부모가 앱이나 포털에서 연기를 신청하면 여기에 모여요."
+          }
+          render={(r) => (
+            <li key={r.id} className="flex flex-col gap-x3 px-x5 py-x4 sm:flex-row sm:items-start">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x2">
+                  <RequestStatus status={r.status} />
+                  <span className="t4-bold text-fg-neutral">{r.student.name}</span>
+                  <span className="t3-regular text-fg-neutral-subtle">{r.student.grade}</span>
+                  <span className="t4-medium tabular-nums text-fg-neutral">
+                    {r.fromDate === r.toDate ? fmtDay(r.fromDate) : `${fmtDay(r.fromDate)} ~ ${fmtDay(r.toDate)}`}
+                  </span>
+                  <span className="ml-auto t3-regular tabular-nums text-fg-neutral-subtle">
+                    {REQUESTER_LABEL[r.requestedBy] ?? r.requestedBy}
+                    {r.requesterName ? ` ${r.requesterName}` : ""} · 신청 {fmtDateTime(r.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-x1_5 t4-regular text-fg-neutral-muted">{r.reason}</p>
+                {r.status !== "PENDING" && (
+                  <p className="mt-x1_5 t3-regular text-fg-neutral-subtle">
+                    {r.decidedByName ?? "-"} 처리
+                    {r.status === "APPROVED" ? " · 이후 시험 일정이 밀렸어요" : ""}
+                  </p>
+                )}
+              </div>
+              {r.status === "PENDING" && (
+                <DecideButtons
+                  pending={busyId === r.id}
+                  onDecide={(d) => decideWithConfirm("vocab", r.id, d, r.student.name)}
+                />
+              )}
+            </li>
+          )}
+        />
+      ) : tab === "nap" ? (
         <Groups
           rows={shownNaps}
           icon={Moon}

@@ -18,7 +18,7 @@ import {
 import type { RosterStudent } from "./vocab-exam-creator";
 import type { VocabAttemptStatus, VocabExamDirection } from "@/generated/prisma";
 
-type AttemptRow = {
+export type AttemptRow = {
   id: string;
   token: string;
   status: VocabAttemptStatus;
@@ -292,13 +292,14 @@ type DetailItem = {
   overrides: ItemOverride[];
 };
 
-function AttemptDetailPane({ attempt, isPending, onCopy, onRetake, onReissue, onCancel }: {
+/** 응시 1건 문항별 결과 + 정오답 수정. 버튼 콜백을 안 주면 그 버튼은 숨긴다 (진도 관리 상세에서 재사용) */
+export function AttemptDetailPane({ attempt, isPending = false, onCopy, onRetake, onReissue, onCancel }: {
   attempt: AttemptRow;
-  isPending: boolean;
-  onCopy: () => void;
-  onRetake: () => void;
-  onReissue: () => void;
-  onCancel: () => void;
+  isPending?: boolean;
+  onCopy?: () => void;
+  onRetake?: () => void;
+  onReissue?: () => void;
+  onCancel?: () => void;
 }) {
   const [items, setItems] = useState<DetailItem[] | null>(null);
   const [score, setScore] = useState<number | null>(attempt.score);
@@ -361,16 +362,16 @@ function AttemptDetailPane({ attempt, isPending, onCopy, onRetake, onReissue, on
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-x1_5">
-          {attempt.status !== "EXPIRED" && (
+          {onCopy && attempt.status !== "EXPIRED" && (
             <Button variant="secondary" size="xs" onClick={onCopy}><Copy />링크 복사</Button>
           )}
-          {attempt.status === "SUBMITTED" && (
+          {onRetake && attempt.status === "SUBMITTED" && (
             <Button variant="secondary" size="xs" disabled={isPending} onClick={onRetake}><RotateCcw />재시험</Button>
           )}
           {attempt.status !== "SUBMITTED" && attempt.status !== "EXPIRED" && (
             <>
-              <Button variant="secondary" size="xs" disabled={isPending} onClick={onReissue}><RefreshCw />재발급</Button>
-              <Button variant="ghost" size="xs" className="text-fg-critical" disabled={isPending} onClick={onCancel}><XCircle />응시 취소</Button>
+              {onReissue && <Button variant="secondary" size="xs" disabled={isPending} onClick={onReissue}><RefreshCw />재발급</Button>}
+              {onCancel && <Button variant="ghost" size="xs" className="text-fg-critical" disabled={isPending} onClick={onCancel}><XCircle />응시 취소</Button>}
             </>
           )}
         </div>
