@@ -1,5 +1,6 @@
 import { countFamilyUnread } from "@/lib/family-chat";
 import { countUnreadByChat } from "@/lib/mobile-chat";
+import { getStudentVocabBadge } from "@/lib/mobile-vocab";
 import { countNewParentReports } from "@/lib/mobile-parent-reports";
 import { countOpenTuitionInvoices } from "@/lib/mobile-parent-tuition";
 import { countUnreadByQuestion } from "@/lib/mobile-student-questions";
@@ -61,7 +62,7 @@ export type StudentBadges = {
 };
 
 export async function getStudentBadges(studentId: string): Promise<StudentBadges> {
-  const [tasks, feedback, chat, vocabTotal, vocab, qna, suggestions, familyChat, instructions] = await Promise.allSettled([
+  const [tasks, feedback, chat, vocab, qna, suggestions, familyChat, instructions] = await Promise.allSettled([
     prisma.performanceTask.count({
       where: { studentId, status: { in: ["OPEN", "IN_PROGRESS", "NEEDS_REVISION"] } },
     }),
@@ -69,15 +70,8 @@ export async function getStudentBadges(studentId: string): Promise<StudentBadges
       where: { readByStudentAt: null, submission: { task: { studentId } } },
     }),
     unreadChatForStudent(studentId),
-    prisma.vocabAttempt.count({ where: { studentId } }),
-    // 기한이 지난 미제출 시험은 목록에서 빠지므로 배지에서도 제외
-    prisma.vocabAttempt.count({
-      where: {
-        studentId,
-        status: { in: ["ASSIGNED", "IN_PROGRESS"] },
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-      },
-    }),
+    // 영단어 할 일(진도 오늘·밀림·재시험 + 추가 시험) — 10분 캐시
+    getStudentVocabBadge(studentId),
     unreadAnswersForStudent(studentId),
     countUnseenStudentSuggestions(studentId),
     countFamilyUnread([studentId], { kind: "STUDENT", id: studentId }),
@@ -87,8 +81,8 @@ export async function getStudentBadges(studentId: string): Promise<StudentBadges
     tasks: settled(tasks),
     feedback: settled(feedback),
     chat: settled(chat),
-    vocab: settled(vocab),
-    hasVocab: settled(vocabTotal) > 0,
+    vocab: vocab.status === "fulfilled" ? vocab.value.todo : 0,
+    hasVocab: vocab.status === "fulfilled" && vocab.value.hasVocab,
     qna: settled(qna),
     suggestions: settled(suggestions),
     familyChat: settled(familyChat),
@@ -107,7 +101,7 @@ export type StaffBadges = {
   dm: number;
   /** 학생·학부모 글을 운영진이 아직 안 본 가족 톡방 수 */
   familyChats: number;
-  /** 승인 대기 — 쪽잠·네트워크·포인트 교환·모의고사 신청 */
+  /** 승인 대기 — 쪽잠·네트워크·포인트 교환·모의고사·영단어 연기 신청 */
   approvals: number;
   lunchRequests: number;
   suggestions: number;
@@ -122,19 +116,21 @@ export type StaffBadges = {
 
 export async function getStaffBadges(userId: string, role: string): Promise<StaffBadges> {
   const today = todayKST();
-  const [sidebar, naps, network, redemptions] = await Promise.allSettled([
+  const [sidebar, naps, network, redemptions, vocabDeferrals] = await Promise.allSettled([
     getSidebarBadges(userId, role),
     prisma.napRequest.count({ where: { status: "PENDING", date: { gte: today } } }),
     // 사용 시간이 지난 신청은 처리할 이유가 없어 뺀다 (웹 사이드바와 같은 기준)
     prisma.networkRequest.count({ where: { status: "PENDING", endAt: { gt: new Date() } } }),
     prisma.rewardRedemption.count({ where: { status: "PENDING" } }),
+    prisma.vocabDeferral.count({ where: { status: "PENDING" } }),
   ]);
   const sb = sidebar.status === "fulfilled" ? sidebar.value : {};
   const questions = sb["/questions"] ?? 0;
   const chats = sb["/online/inbox"] ?? 0;
   const dm = sb["/staff-messages"] ?? 0;
   const familyChats = sb["/family-chat"] ?? 0;
-  const approvals = settled(naps) + settled(network) + settled(redemptions) + (sb["/exams"] ?? 0);
+  const approvals =
+    settled(naps) + settled(network) + settled(redemptions) + settled(vocabDeferrals) + (sb["/exams"] ?? 0);
   const lunchRequests = sb["/lunch"] ?? 0;
   const suggestions = sb["/suggestions"] ?? 0;
   const instructions = sb["/instructions"] ?? 0;

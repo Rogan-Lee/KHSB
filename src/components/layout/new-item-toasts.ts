@@ -5,7 +5,7 @@ export const NEW_ITEM_TOASTS = [
   ["/instructions", "학부모 요청"],
   ["/questions", "학생 질문"],
   ["/suggestions", "학생 건의사항"],
-  ["/approvals", "쪽잠·네트워크 신청"],
+  ["/approvals", "쪽잠·네트워크·영단어 연기 신청"],
   ["/merit-demerit", "상점 교환 신청"],
   ["/exams", "모의고사 신청"],
   ["/lunch", "도시락 변경 요청·입금 알림"],

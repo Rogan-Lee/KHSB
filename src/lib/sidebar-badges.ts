@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isFullAccess, isStaff } from "@/lib/roles";
 import { pendingParentRequestStats } from "@/lib/student-instructions";
 import { todayKST } from "@/lib/utils";
+import { pendingVocabDeferralStats } from "@/lib/vocab-plan-core";
 
 /** 메뉴별 처리 대기 수 + 그중 가장 최근에 들어온 시각 (웹 새 건 알림창이 이 시각으로 판단) */
 type Stat = { count: number; newest: Date | null };
@@ -250,7 +251,7 @@ export async function getSidebarBadges(
     ["/family-chat", staffUnreadFamilyChatStats()],
     // 아직 처리 안 한 학부모 요청 (직원 전체 공동)
     ["/instructions", pendingParentRequestStats()],
-    // 승인 대기 쪽잠(오늘 이후)·네트워크 사용 신청(사용 시간이 안 지난 것) — 운영진 앱 신청함과 같은 기준
+    // 승인 대기 쪽잠(오늘 이후)·네트워크 사용 신청(사용 시간이 안 지난 것)·영단어 시험 연기 — 운영진 앱 신청함과 같은 기준
     [
       "/approvals",
       staff
@@ -269,6 +270,7 @@ export async function getSidebarBadges(
                 _max: { createdAt: true },
               }),
             ),
+            pendingVocabDeferralStats(),
           ]).then((s) => sumStats(...s))
         : Promise.resolve(NONE),
     ],

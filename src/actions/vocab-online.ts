@@ -212,7 +212,16 @@ export type CreateVocabExamInput = {
   shuffle: boolean;
   studentIds: string[];
   notifyOnSlack?: boolean;
+  /** 마감일 "YYYY-MM-DD" — 지나면 학생 앱에 밀린 과제로 */
+  dueDate?: string | null;
+  /** 통과 기준 0~100 (없으면 기준 없음) */
+  passScore?: number | null;
+  /** 미통과 시 학생이 재시험을 볼 수 있게 (통과 기준이 있을 때만) */
+  retakeOnFail?: boolean;
 };
+
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DUE_GRACE_DAYS = 14;
 
 /** 단어 풀 크기 계산 (출제 폼 검증용). */
 async function poolSize(bookId: string, units: string[], entryIds: string[]): Promise<number> {
@@ -242,6 +251,27 @@ export async function createVocabExam(input: CreateVocabExamInput) {
   const questionCount = Math.max(1, Math.min(Math.floor(input.questionCount) || 1, available));
   const perQuestionSeconds = Math.max(0, Math.min(Math.floor(input.perQuestionSeconds) || 0, 600));
 
+  let dueDate: Date | null = null;
+  if (input.dueDate) {
+    if (!DATE_ONLY_RE.test(input.dueDate) || Number.isNaN(Date.parse(input.dueDate))) {
+      throw new Error("마감일을 다시 선택하세요");
+    }
+    dueDate = new Date(`${input.dueDate}T00:00:00Z`);
+  }
+  let passScore: number | null = null;
+  if (input.passScore != null) {
+    passScore = Math.floor(Number(input.passScore));
+    if (!Number.isFinite(passScore) || passScore < 0 || passScore > 100) throw new Error("통과 기준은 0~100 사이로 입력하세요");
+  }
+  const retakeOnFail = passScore != null && !!input.retakeOnFail;
+  // 마감이 지나도 밀린 과제로 볼 수 있게 — 링크 만료는 마감 + 14일보다 앞서지 않게
+  const expiresAt = (() => {
+    const base = vocabExpiresAt();
+    if (!dueDate) return base;
+    const afterDue = new Date(dueDate.getTime() + DUE_GRACE_DAYS * 86_400_000);
+    return afterDue > base ? afterDue : base;
+  })();
+
   const students = await prisma.student.findMany({
     where: { id: { in: input.studentIds } },
     select: { id: true, name: true, isOnlineManaged: true },
@@ -258,6 +288,10 @@ export async function createVocabExam(input: CreateVocabExamInput) {
       entryIds,
       shuffle: input.shuffle,
       createdById: user.id,
+      kind: "EXTRA",
+      dueDate,
+      passScore,
+      retakeOnFail,
     },
   });
 
@@ -269,7 +303,7 @@ export async function createVocabExam(input: CreateVocabExamInput) {
         studentId: s.id,
         assignedById: user.id,
         totalQuestions: questionCount,
-        expiresAt: vocabExpiresAt(),
+        expiresAt,
         shuffleSeed: newShuffleSeed(),
       },
       select: { token: true },

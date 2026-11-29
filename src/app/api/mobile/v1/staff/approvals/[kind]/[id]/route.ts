@@ -12,7 +12,7 @@ import {
 } from "@/lib/mobile-staff-approvals";
 
 /**
- * 신청 처리 — kind: nap | network | redemption | exam-application
+ * 신청 처리 — kind: nap | network | redemption | exam-application | vocab-deferral
  * body: { decision: "APPROVE" | "REJECT" | "FULFILL"(포인트 교환 지급), note?: 거절 사유 }
  */
 export async function POST(
