@@ -1,4 +1,5 @@
 import type { ParentTuitionSummary } from '@/lib/api/parent-tuition';
+import type { VocabDeferral, VocabDeferralInput } from '@/lib/api/student-learning';
 import { mutateMobileApi } from '@/lib/mobile-api';
 
 // 학부모 신청·소통 — 도시락 · 등원 스케줄 · 모의고사 신청 · 원장님께 문의 · 공지사항 · 전체 탭 요약.
@@ -16,6 +17,7 @@ export const parentServicePaths = {
   exams: (studentId: string) => `${BASE}/exam-applications${q(studentId)}`,
   inquiries: (studentId: string) => `${BASE}/inquiries${q(studentId)}`,
   notices: (studentId: string) => `${BASE}/notices${q(studentId)}`,
+  vocabDeferrals: (studentId: string) => `${BASE}/vocab/deferrals${q(studentId)}`,
 };
 
 // ─── 전체 탭 요약 ───────────────────────────────────────────────────
@@ -213,3 +215,9 @@ export type ParentNoticesResponse = {
   } | null;
   notices: ParentNotice[];
 };
+
+// ─── 영단어 시험 연기 신청 (응답 VocabDeferral[]) ─────────────────────
+
+export function requestParentVocabDeferral(studentId: string, input: VocabDeferralInput) {
+  return mutateMobileApi<VocabDeferral>(parentServicePaths.vocabDeferrals(studentId), 'POST', input);
+}

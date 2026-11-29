@@ -117,7 +117,7 @@ export function sendStaffDm(userId: string, content: string) {
 
 // ─── 승인함 ──────────────────────────────────────────────────────────
 
-export type ApprovalKind = 'nap' | 'network' | 'redemption' | 'exam-application';
+export type ApprovalKind = 'nap' | 'network' | 'redemption' | 'exam-application' | 'vocab-deferral';
 export type ApprovalDecision = 'APPROVE' | 'REJECT' | 'FULFILL';
 
 export type ApprovalStudent = { id: string; name: string; grade: string; seat: string | null };
@@ -175,13 +175,33 @@ export type ExamApplicationApproval = ApprovalBase & {
   memo: string | null;
 };
 
-export type ApprovalItem = NapApproval | NetworkApproval | RedemptionApproval | ExamApplicationApproval;
+/** 영단어 시험 사유 연기 — 승인되면 그 학생 시험 일정이 하루씩 밀린다 */
+export type VocabDeferralApproval = ApprovalBase & {
+  kind: 'vocab-deferral';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  /** YYYY-MM-DD */
+  fromDate: string;
+  /** YYYY-MM-DD */
+  toDate: string;
+  reason: string;
+  requestedBy: 'STUDENT' | 'PARENT' | 'STAFF' | string;
+  requesterName: string | null;
+};
+
+export type ApprovalItem =
+  | NapApproval
+  | NetworkApproval
+  | RedemptionApproval
+  | ExamApplicationApproval
+  | VocabDeferralApproval;
 
 export type ApprovalsSummary = {
   nap: number;
   network: number;
   redemption: number;
   examApplication: number;
+  /** 구버전 서버는 없음 */
+  vocabDeferral?: number;
   /** 승인됐지만 지급 전인 포인트 교환 */
   fulfill: number;
   total: number;

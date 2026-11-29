@@ -2,6 +2,7 @@ import { useRouter, type Href } from 'expo-router';
 import {
   Bell,
   CalendarClock,
+  CalendarOff,
   Check,
   GraduationCap,
   Headset,
@@ -58,6 +59,7 @@ const ROUTES = {
   lunch: '/(parent)/lunch' as Href,
   schedule: '/(parent)/schedule' as Href,
   exams: '/(parent)/exams' as Href,
+  vocabDeferral: '/(parent)/vocab-deferral' as Href,
   inquiries: '/(parent)/inquiries' as Href,
   notices: '/(parent)/notices' as Href,
   linkChild: '/(parent)/link-child' as Href,
@@ -151,6 +153,13 @@ export default function ParentMenuScreen() {
           </Text>
         ) : undefined
       ) : undefined,
+    },
+    {
+      href: ROUTES.vocabDeferral,
+      label: '영단어 시험 연기',
+      description: '사정이 있는 날 시험 일정 미루기',
+      icon: CalendarOff,
+      tone: 'gray',
     },
   ];
 

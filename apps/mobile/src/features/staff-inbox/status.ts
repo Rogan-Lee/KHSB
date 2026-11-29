@@ -48,6 +48,7 @@ export const APPROVAL_KIND_LABEL: Record<ApprovalKind, string> = {
   network: '네트워크 사용',
   redemption: '포인트 교환',
   'exam-application': '모의고사',
+  'vocab-deferral': '영단어 시험 연기',
 };
 
 export function approvalStatusMeta(item: ApprovalItem): StatusMeta {
@@ -59,5 +60,10 @@ export function approvalStatusMeta(item: ApprovalItem): StatusMeta {
       return REDEMPTION_STATUS[item.status];
     case 'exam-application':
       return EXAM_APPLICATION_STATUS[item.status];
+    case 'vocab-deferral':
+      return REQUEST_STATUS[item.status];
+    default:
+      // 앱이 모르는 새 종류·상태가 와도 깨지지 않게
+      return { label: String((item as { status?: unknown }).status ?? ''), tone: 'gray' };
   }
 }

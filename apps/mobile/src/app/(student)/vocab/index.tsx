@@ -31,9 +31,19 @@ import {
   vocabExamMeta,
 } from '@/features/student-vocab/format';
 import {
+  DeferralEntry,
+  planBuckets,
+  PlanSections,
+  PlanSummaryCard,
+  ReviewSheet,
+  usePlanActions,
+} from '@/features/student-vocab/plan-sections';
+import {
   STUDENT_VOCAB_PATH,
+  STUDENT_VOCAB_PLAN_PATH,
   type StudentVocabItem,
   type StudentVocabList,
+  type StudentVocabPlanResponse,
 } from '@/lib/api/student-learning';
 import { useMobileQuery } from '@/lib/mobile-api';
 
@@ -42,12 +52,19 @@ const attemptRoute = (id: string) => `/(student)/vocab/${id}` as Href;
 /**
  * 영단어 시험 목록 — 웹 포털 /s/[token]/vocab 과 같은 구성.
  *  "응시할 시험이 N건 있어요" → 응시할 시험 카드(시험 보기/이어서 풀기) → 완료·평균·최근 → 지난 시험.
+ * 진도 대상 학생은 위쪽이 진도 요약 → 밀린 과제 → 오늘 → 재시험 → 추가 과제로 바뀐다(아래 지난 시험은 같음).
  * 태블릿(≥700): 왼쪽 응시할 시험, 오른쪽 성적 요약 + 지난 시험.
  */
 export default function StudentVocabListScreen() {
   const { isTablet } = useResponsive();
-  const { data, error, isLoading, isRefreshing, refresh, retry } =
-    useMobileQuery<StudentVocabList>(STUDENT_VOCAB_PATH);
+  const list = useMobileQuery<StudentVocabList>(STUDENT_VOCAB_PATH);
+  // 진도 화면 — 구버전 서버(경로 없음)면 오류를 무시하고 예전 화면 그대로
+  const planQ = useMobileQuery<StudentVocabPlanResponse>(STUDENT_VOCAB_PLAN_PATH);
+  const planSettled = !!planQ.data || !!planQ.error || !planQ.isLoading;
+  const data = list.data && planSettled ? list.data : null;
+  const { error, isLoading, retry } = list;
+  const isRefreshing = list.isRefreshing || planQ.isRefreshing;
+  const refresh = () => Promise.all([list.refresh(), planQ.refresh()]);
 
   return (
     <Screen
@@ -58,7 +75,7 @@ export default function StudentVocabListScreen() {
       refreshing={isRefreshing}
       onRefresh={() => void refresh()}>
       {data ? (
-        <VocabList items={data.items} isTablet={isTablet} />
+        <VocabList items={data.items} planView={planQ.data} isTablet={isTablet} />
       ) : isLoading || !error ? (
         <ListSkeleton isTablet={isTablet} />
       ) : (
@@ -76,8 +93,21 @@ function Centered({ isTablet, children }: { isTablet: boolean; children: ReactNo
   return <View style={s.centered}>{children}</View>;
 }
 
-function VocabList({ items, isTablet }: { items: StudentVocabItem[]; isTablet: boolean }) {
-  if (items.length === 0) {
+function VocabList({
+  items,
+  planView,
+  isTablet,
+}: {
+  items: StudentVocabItem[];
+  planView: StudentVocabPlanResponse | null;
+  isTablet: boolean;
+}) {
+  const actions = usePlanActions();
+  const plan = planView?.plan ?? null;
+  // 진도 대상이 아니어도 "미통과 시 재시험" 추가 시험은 재시험 줄을 보여 준다
+  const extraRetakes = planView && !plan ? planView.extras.filter((e) => e.status === 'retake').length : 0;
+
+  if (items.length === 0 && !plan && extraRetakes === 0) {
     return (
       <Centered isTablet={isTablet}>
         <Section style={{ marginTop: space.x2 }}>
@@ -102,6 +132,11 @@ function VocabList({ items, isTablet }: { items: StudentVocabItem[]; isTablet: b
         new Date(y.submittedAt ?? y.assignedAt).getTime() -
         new Date(x.submittedAt ?? x.assignedAt).getTime(),
     );
+  const buckets = planView ? planBuckets(planView) : null;
+  const todoCount = plan && buckets
+    ? buckets.overdue.length + buckets.today.length + buckets.retake.length + buckets.extras.length
+    : open.length;
+
   const avgScore =
     done.length > 0 ? fmtScore(done.reduce((sum, a) => sum + (a.score ?? 0), 0) / done.length) : 0;
   const latestScore = done.length > 0 ? fmtScore(done[0].score) : 0;
@@ -109,11 +144,11 @@ function VocabList({ items, isTablet }: { items: StudentVocabItem[]; isTablet: b
   const headline = (
     <View key="headline" style={s.headline}>
       <Text variant="t8-bold">
-        {open.length > 0 ? (
+        {todoCount > 0 ? (
           <>
             응시할 시험이{' '}
             <Text variant="t8-bold" color="brand" tabular>
-              {open.length}건
+              {todoCount}건
             </Text>{' '}
             있어요
           </>
@@ -122,12 +157,29 @@ function VocabList({ items, isTablet }: { items: StudentVocabItem[]; isTablet: b
         )}
       </Text>
       <Text variant="t4-regular" color="neutralSubtle" style={{ marginTop: space.x1 }}>
-        {open.length > 0 ? '한 번 제출한 시험은 다시 볼 수 없어요' : '새 시험이 배정되면 여기에 보여요'}
+        {todoCount > 0 ? '한 번 제출한 시험은 다시 볼 수 없어요' : '새 시험이 배정되면 여기에 보여요'}
       </Text>
     </View>
   );
 
-  const openCards = open.map((a) => <OpenExamCard key={a.id} attempt={a} />);
+  // 진도 대상이면 응시할 시험은 진도 섹션(추가 과제 포함)이 대신 보여 준다
+  const openCards = plan
+    ? []
+    : open.map((a) => <OpenExamCard key={a.id} attempt={a} />);
+  const planBlocks =
+    planView && (plan || extraRetakes > 0)
+      ? [
+          plan ? <PlanSummaryCard key="plan-summary" view={planView} plan={plan} /> : null,
+          <PlanSections
+            key="plan-sections"
+            // 진도 대상이 아니면 아직 볼 추가 시험은 아래 카드가 보여 주므로 재시험 줄만
+            view={plan ? planView : { ...planView, extras: planView.extras.filter((e) => e.status === 'retake') }}
+            actions={actions}
+          />,
+        ]
+      : [];
+  const deferralEntry = plan ? <DeferralEntry key="deferral" /> : null;
+  const reviewSheet = <ReviewSheet key="review" actions={actions} />;
 
   const stats =
     done.length > 0 ? (
@@ -175,10 +227,12 @@ function VocabList({ items, isTablet }: { items: StudentVocabItem[]; isTablet: b
   if (isTablet) {
     return (
       <Columns
-        left={[headline, ...openCards]}
+        left={[headline, ...planBlocks, ...openCards, reviewSheet]}
         right={
           done.length > 0 ? (
-            [stats, history]
+            [deferralEntry, stats, history]
+          ) : plan ? (
+            deferralEntry
           ) : (
             <Section>
               <EmptyState
@@ -196,9 +250,12 @@ function VocabList({ items, isTablet }: { items: StudentVocabItem[]; isTablet: b
   return (
     <Stack>
       {headline}
+      {planBlocks}
       {openCards}
+      {deferralEntry}
       {stats}
       {history}
+      {reviewSheet}
     </Stack>
   );
 }
