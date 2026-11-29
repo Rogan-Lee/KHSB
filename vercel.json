@@ -32,6 +32,22 @@
     {
       "path": "/api/cron/tuition-daily",
       "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/family-chat-retention",
+      "schedule": "0 19 * * 0"
+    },
+    {
+      "path": "/api/cron/report-ai-queue",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/online-report-queue",
+      "schedule": "10 17 * * *"
+    },
+    {
+      "path": "/api/cron/retention-preview",
+      "schedule": "0 18 * * *"
     }
   ]
 }

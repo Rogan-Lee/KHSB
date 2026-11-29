@@ -48,6 +48,7 @@ enum PushNotificationCategory {
   QUESTION
   MENTORING
   SYSTEM
+  FAMILY_CHAT
 }
 
 enum PushNotificationStatus {
@@ -384,6 +385,7 @@ model Student {
   assignedStaff        User?                  @relation("StaffStudents", fields: [assignedStaffId], references: [id])
   authIdentity         AuthUser?              @relation("AuthUserStudent")
   authInvites          AuthInvitation[]       @relation("AuthInviteTargetStudent")
+  consents             ConsentRecord[]
   magicLinks           StudentMagicLink[]
   portalChats          PortalChat[]
   studentQuestions     StudentQuestion[]
@@ -411,11 +413,13 @@ model Student {
   monthlyReports       MonthlyReport[]
   monthlyAwards        MonthlyAward[]
   communications       Communication[]
+  instructions         StudentInstruction[]
   examScores           ExamScore[]
   calendarEvents       CalendarEvent[]
   assignments          Assignment[]
   timetableEntries     TimetableEntry[]
   dailyPlans           DailyPlan[]
+  studySessions        StudySession[]
   studyPlanReports     StudyPlanReport[]
   monthlyNotes         MonthlyNote[]
   vocabEnrollment      VocabTestEnrollment?
@@ -441,6 +445,7 @@ model Student {
   accessRules          AccessRule[]
   accessOverrides      AccessOverride[]
   accessDevices        AccessDevice[]
+  familyChat           FamilyChat?
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
 
@@ -478,22 +483,23 @@ model AuthUser {
 }
 
 model DevicePushToken {
-  id               String                    @id @default(cuid())
-  authUserId       String
-  authUser         AuthUser                  @relation(fields: [authUserId], references: [id], onDelete: Cascade)
-  token            String                    @unique
-  projectId        String
-  platform         DevicePlatform
-  deviceName       String?
-  appVersion       String?
-  enabled          Boolean                   @default(true)
-  tasksEnabled     Boolean                   @default(true)
-  questionsEnabled Boolean                   @default(true)
-  mentoringEnabled Boolean                   @default(true)
-  lastSeenAt       DateTime                  @default(now())
-  receipts         PushNotificationReceipt[]
-  createdAt        DateTime                  @default(now())
-  updatedAt        DateTime                  @updatedAt
+  id                String                    @id @default(cuid())
+  authUserId        String
+  authUser          AuthUser                  @relation(fields: [authUserId], references: [id], onDelete: Cascade)
+  token             String                    @unique
+  projectId         String
+  platform          DevicePlatform
+  deviceName        String?
+  appVersion        String?
+  enabled           Boolean                   @default(true)
+  tasksEnabled      Boolean                   @default(true)
+  questionsEnabled  Boolean                   @default(true)
+  mentoringEnabled  Boolean                   @default(true)
+  familyChatEnabled Boolean                   @default(true) // 가족 톡방 새 메시지
+  lastSeenAt        DateTime                  @default(now())
+  receipts          PushNotificationReceipt[]
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
 
   @@index([authUserId, enabled])
   @@index([enabled, lastSeenAt])
@@ -1227,6 +1233,30 @@ model Communication {
   createdByName String
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
+
+  instructions StudentInstruction[]
+}
+
+// 학생 지시 — 운영진이 학생에게 내리는 지시. 학부모 요청(Communication PARENT_REQUEST)에서 나왔으면 communicationId.
+// 학생에게는 학부모 요청이라는 사실을 보이지 않는다 — 지시 문장과 보낸 직원 이름만 노출.
+// sentAt 이 없으면 AI 초안(운영진 승인 대기), 있으면 학생에게 전달됨, ackedAt 은 학생이 확인한 시각.
+model StudentInstruction {
+  id              String         @id @default(cuid())
+  studentId       String
+  student         Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  communicationId String?
+  communication   Communication? @relation(fields: [communicationId], references: [id], onDelete: SetNull)
+  content         String         @db.Text
+  sentById        String? // User.id
+  sentByName      String?
+  sentAt          DateTime?
+  ackedAt         DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([studentId, createdAt])
+  @@index([communicationId])
+  @@index([sentAt])
 }
 
 model ExamScore {
@@ -1437,6 +1467,7 @@ enum ReportAiJobType {
 
 enum ReportAiJobStatus {
   QUEUED
+  REVIEW // AI 가 만들었고 운영진 확인 대기 — 확인 전에는 리포트에 반영하지 않는다
   DONE
   FAILED
 }
@@ -1488,6 +1519,21 @@ model DailyPlan {
   updatedAt DateTime @updatedAt
 
   @@unique([studentId, date])
+}
+
+// 공부 타이머 (학생 앱 플래너). 열린 기록(endedAt null)은 학생당 하나 — 서버가 새로 열기 전에 닫는다.
+// 한 기록은 최대 3시간(집중 모드 자동 종료와 같음): 끝내지 않고 둔 기록은 startedAt + 3시간으로 닫는다.
+// "계속 공부"는 지금 기록을 닫고 같은 과목으로 새로 연다.
+model StudySession {
+  id        String    @id @default(cuid())
+  studentId String
+  student   Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject   String? // 플래너 과목 칩 이름 (없으면 과목 없음)
+  startedAt DateTime
+  endedAt   DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([studentId, startedAt])
 }
 
 model MessageTemplate {
@@ -2323,6 +2369,7 @@ model Waitlist {
   student          Student?         @relation("StudentWaitlist", fields: [studentId], references: [id], onDelete: SetNull)
   note             String?
   consentMarketing Boolean          @default(false)
+  consents         ConsentRecord[]
   entryPreference  String? // 입실 희망 옵션: "winter"(윈터) / "immediate"(즉시 입실)
   winterGrade      String? // 윈터 시즌 입실 희망 시 예비 학년: "pre_high1" / "pre_high2" / "pre_high3" (N수생은 null)
   referrerName     String? // 추천인 — 소개해 준 지인 이름 (선택 입력)
@@ -2334,11 +2381,30 @@ model Waitlist {
   cancelReason     String? // 취소 사유 (관리자 입력)
   guideContent     String? // 등록 안내 마크다운 (관리자 작성, 공개 링크로 전달)
   guideToken       String?          @unique // 등록 안내 공개 링크 토큰 (작성 시 발급)
+  source           String           @default("WEB") // 들어온 경로 — "WEB"(공개 폼) · "PHONE" · "KAKAO" · "VISIT" · "OTHER"(직원 직접 등록)
+  events           WaitlistEvent[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
   @@index([branchId, status, createdAt])
   @@index([studentId])
+}
+
+// 대기 신청·문의 진행 기록 (추가 전용) — 연락·메모·상태 변경·등록 안내. 대기자 상세의 "진행"에 쌓인다.
+// 종류·값은 src/lib/waitlist-events.ts. 대기자를 지우면 같이 지워진다(보유 기간 파기).
+model WaitlistEvent {
+  id         String   @id @default(cuid())
+  waitlistId String
+  waitlist   Waitlist @relation(fields: [waitlistId], references: [id], onDelete: Cascade)
+  type       String // "CONTACT" · "MEMO" · "STATUS" · "GUIDE"
+  method     String? // CONTACT — "CALL" · "NO_ANSWER" · "KAKAO" · "SMS" · "VISIT"
+  status     String? // STATUS — 바뀐 상태(WaitlistStatus)
+  detail     String? // 직원이 남긴 말 (메모·사유·결과)
+  actorId    String?
+  actorName  String?
+  createdAt  DateTime @default(now())
+
+  @@index([waitlistId, createdAt])
 }
 
 // 휴대폰 인증번호 (공개 신청 흐름).
@@ -2543,13 +2609,14 @@ model PhoneCheckRecord {
   studentId   String
   student     Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
   date        DateTime         @db.Date
+  period      Int              @default(0) // 0=입실 시, 1~=교시 (src/lib/class-periods.ts)
   status      PhoneCheckStatus
   checkedById String
   note        String?
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
-  @@unique([studentId, date])
+  @@unique([studentId, date, period])
   @@index([date])
 }
 
@@ -2607,6 +2674,58 @@ model ContentPost {
   createdAt     DateTime @default(now())
 
   @@index([visible, publishedAt])
+}
+
+// ─────────────────── 가족 톡방 ───────────────────
+// 학생 1명당 방 1개 (카톡 가족 단톡방 대체). 멤버 테이블은 없다 — 학생 본인, ParentLink 로 연결된 학부모,
+// 운영진 전체가 들어오고, 누가 멤버인지는 그때그때 계산한다 (src/lib/family-chat.ts).
+// 입퇴실·리포트 발송은 SYSTEM 메시지로 자동 게시. 퇴원 1년 뒤 방째 파기 (/api/cron/family-chat-retention).
+
+enum FamilyChatSender {
+  STUDENT
+  PARENT
+  STAFF
+  SYSTEM
+}
+
+model FamilyChat {
+  id              String              @id @default(cuid())
+  studentId       String              @unique
+  student         Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  lastMessageAt   DateTime?
+  familyMessageAt DateTime? // 학생·학부모가 마지막으로 쓴 시각 — 운영진 미확인 판정용 (자동 알림은 제외)
+  staffReadAt     DateTime? // 운영진 공동 읽음 — 직원 누구든 열면 확인한 것으로 본다
+  messages        FamilyChatMessage[]
+  reads           FamilyChatRead[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([lastMessageAt(sort: Desc)])
+}
+
+model FamilyChatMessage {
+  id          String           @id @default(cuid())
+  chatId      String
+  chat        FamilyChat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderKind  FamilyChatSender
+  senderId    String? // STUDENT=Student.id · PARENT=AuthUser.id · STAFF=User.id · SYSTEM=null
+  senderName  String // 보낼 때 표시 이름 ("어머니", "김OO 멘토")
+  content     String           @default("") @db.Text
+  attachments Json             @default("[]") // [{ url, name, sizeBytes, mimeType }]
+  createdAt   DateTime         @default(now())
+
+  @@index([chatId, createdAt])
+}
+
+// 학생·학부모 개인별 읽음 (운영진은 FamilyChat.staffReadAt 하나를 같이 쓴다)
+model FamilyChatRead {
+  chatId     String
+  chat       FamilyChat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  readerKind FamilyChatSender
+  readerId   String
+  lastReadAt DateTime
+
+  @@id([chatId, readerKind, readerId])
 }
 
 // ─────────────────── 직원간 1:1 메시지 (Phase 5) ───────────────────
@@ -2784,6 +2903,7 @@ model TuitionSetting {
   autoIssueLeadDays    Int                 @default(3) // 이용 종료 며칠 전에 자동 발행할지
   guideText            String?             @db.Text // 학부모 수강료 안내문 (마크다운)
   onsiteGuideText      String?             @db.Text // 현장·지역화폐 결제 안내문
+  pricing              Json? // 수강료 산식 (반별 금액·일할 기준 — lib/tuition/pricing.ts). null 이면 코드 기본값
   updatedById          String?
   updatedAt            DateTime            @updatedAt
 }
@@ -2795,7 +2915,8 @@ model TuitionProfile {
   student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   monthlyFee    Int? // 원 — null 이면 기본 수강료
   billingPaused Boolean  @default(false) // 청구 예정 목록에서 제외 (장학·면제 등)
-  billingAnchor DateTime? @db.Date // 결제 기준일 — 다음 청구의 이용 시작일. 납부한 이용 기간보다 뒤일 때만 쓴다 (없으면 등록일 기준)
+  billingAnchor DateTime? @db.Date // 청구 시작일 — 다음 청구의 이용 시작일 (시스템 전부터 다닌 학생·복귀). 납부한 이용 기간보다 뒤일 때만 쓴다
+  holdReason    String? // 보류 사유 — 있으면 청구 일정에 "확인 필요"로 올리고 자동 청구하지 않는다
   memo          String?
   updatedById   String?
   createdAt     DateTime @default(now())
@@ -2942,6 +3063,7 @@ model TuitionCashReceipt {
   taxAmount       Int // 원 — 세액
   status          TuitionCashReceiptStatus  @default(REQUESTED)
   approvalNumber  String? // 국세청 승인번호
+  providerBillId  String?                   @unique // 결제사 발급 번호(결제선생 billId) — 결제사로 발급할 때만, 재발급마다 새 값
   requestedById   String?
   requestedByName String?
   issuedAt        DateTime?
@@ -3113,4 +3235,82 @@ model AccessEvent {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// ─── 개인정보 보호 기록 (동의 · 직원 접속 · 외부 AI 전송) ───
+
+enum ConsentKind {
+  TERMS // 이용약관
+  PRIVACY_REQUIRED // 필수 수집·이용
+  PRIVACY_OPTIONAL // 선택 항목
+  SENSITIVE // 민감정보 (별도 동의)
+  MARKETING // 광고성 정보 수신
+}
+
+enum ConsentChannel {
+  WEB_APPLY // 입회 신청 웹 폼
+  SIGN_UP // 웹·앱 가입
+  PAPER // 서면 동의서를 직원이 등록
+}
+
+// 동의 1건 = 항목 하나에 대한 예/아니오. 고치지 않고 새로 쌓는다 (마지막 행이 현재 상태).
+model ConsentRecord {
+  id            String         @id @default(cuid())
+  kind          ConsentKind
+  agreed        Boolean
+  docVersion    String // 동의받은 문구의 버전 (처리방침 시행일)
+  channel       ConsentChannel
+  studentId     String?
+  student       Student?       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  waitlistId    String?
+  waitlist      Waitlist?      @relation(fields: [waitlistId], references: [id], onDelete: Cascade)
+  authUserId    String? // 가입 계정 (FK 없음 — 계정을 지워도 동의 사실은 남긴다)
+  agreedOn      DateTime       @db.Date // 동의한 날 (서면은 서명일)
+  under14       Boolean? // 동의 당시 만 14세 미만이었는지 (서면 등록 때 입력)
+  guardianName  String? // 서명한 법정대리인
+  guardianCheck String? // 법정대리인 동의 확인 방법 (시행령 제17조의2)
+  recordedById  String? // 서면을 등록한 직원 User.id 스냅샷
+  ip            String?
+  createdAt     DateTime       @default(now())
+
+  @@index([studentId, kind, createdAt])
+  @@index([waitlistId])
+  @@index([authUserId])
+}
+
+// 직원의 개인정보처리시스템 접속 기록 (안전성 확보조치 기준 제8조). 같은 사람·같은 화면은 10분에 한 번만 남긴다.
+model PersonalDataAccessLog {
+  id        String   @id @default(cuid())
+  actorId   String // User.id 스냅샷 (FK 없음 — 퇴사해도 남는다)
+  actorName String
+  action    String // LOGIN · VIEW · ACTION
+  path      String
+  studentId String? // 화면 주소에서 알 수 있으면
+  ip        String?
+  bucket    DateTime // 10분 단위로 내린 시각
+  createdAt DateTime @default(now())
+
+  @@unique([actorId, action, path, bucket])
+  @@index([createdAt])
+  @@index([studentId, createdAt])
+}
+
+// 외부 AI 로 보낸 사실. 내용은 남기지 않고 무엇을 얼마나 가려 보냈는지만 남긴다.
+model AiTransferLog {
+  id               String   @id @default(cuid())
+  feature          String
+  provider         String
+  model            String
+  studentId        String?
+  actorId          String? // null = 자동 실행
+  maskedNames      Int      @default(0)
+  maskedContacts   Int      @default(0)
+  droppedSensitive Int      @default(0)
+  inputChars       Int
+  outputChars      Int      @default(0)
+  ok               Boolean
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([studentId, createdAt])
 }

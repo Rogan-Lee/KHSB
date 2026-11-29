@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField, Notice } from "@/components/backoffice/ui";
@@ -28,6 +29,7 @@ import {
   defaultIssueDraft,
   evaluateExtraRows,
   evaluateIssueDraft,
+  feeForMonths,
   MONTH_OPTIONS,
   newExtraRow,
   type ExtraRowDraft,
@@ -143,12 +145,15 @@ export function IssueDialog({
   today,
   ym,
   dueDays,
+  prepayMonths,
   onClose,
 }: {
   students: AdminTuitionStudent[];
   today: string;
   ym: string;
   dueDays: number;
+  /** 이 개월 수를 고르면 선등록 할인 금액으로 바꾼다 */
+  prepayMonths: number;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -256,21 +261,38 @@ export function IssueDialog({
             <>
               <div className="grid grid-cols-2 gap-x3">
                 <FormField label="이용 시작일" htmlFor="tuition-issue-start" required>
-                  <Input
+                  <DatePicker
                     id="tuition-issue-start"
-                    type="date"
-                    value={draft.periodStart}
+                    value={draft.periodStart || null}
                     disabled={pending}
-                    onChange={(e) => patch({ periodStart: e.target.value })}
-                    className="tabular-nums"
+                    onChange={(value) => patch({ periodStart: value ?? "" })}
+                    className="w-full"
                   />
                 </FormField>
-                <FormField label="개월 수" htmlFor="tuition-issue-months" required hint="2개월 이상이면 선결제예요.">
+                <FormField
+                  label="개월 수"
+                  htmlFor="tuition-issue-months"
+                  required
+                  hint={`2개월 이상이면 선결제예요. ${prepayMonths}개월이면 선등록 할인 금액으로 바뀌어요.`}
+                >
                   <select
                     id="tuition-issue-months"
                     value={draft.months}
                     disabled={pending}
-                    onChange={(e) => patch({ months: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const months = Number(e.target.value);
+                      const picked = students.find((s) => s.id === studentId);
+                      patch({
+                        months,
+                        monthlyFee: picked
+                          ? feeForMonths(draft.monthlyFee, months, {
+                              monthlyFee: picked.effectiveMonthlyFee,
+                              prepayMonthlyFee: picked.prepayMonthlyFee,
+                              prepayMonths,
+                            })
+                          : draft.monthlyFee,
+                      });
+                    }}
                     className={nativeSelectClass}
                   >
                     {MONTH_OPTIONS.map((months) => (
@@ -299,13 +321,12 @@ export function IssueDialog({
                   />
                 </FormField>
                 <FormField label="납부 기한" htmlFor="tuition-issue-due" required>
-                  <Input
+                  <DatePicker
                     id="tuition-issue-due"
-                    type="date"
-                    value={draft.dueDate}
+                    value={draft.dueDate || null}
                     disabled={pending}
-                    onChange={(e) => patch({ dueDate: e.target.value })}
-                    className="tabular-nums"
+                    onChange={(value) => patch({ dueDate: value ?? "" })}
+                    className="w-full"
                   />
                 </FormField>
                 <FormField label="메모" htmlFor="tuition-issue-memo" hint="학부모에게는 보이지 않아요.">

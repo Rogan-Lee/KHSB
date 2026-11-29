@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { TabsContent } from "@/components/ui/tabs";
@@ -8,6 +8,8 @@ import { calcPointBalance } from "@/lib/points";
 import { StudentForm } from "@/components/students/student-form";
 import { StudentScheduleEditor } from "@/components/students/student-schedule-editor";
 import { CommunicationPanel } from "@/components/communications/communication-panel";
+import { InstructionPanel } from "@/components/instructions/instruction-panel";
+import { getStudentInstructionsForStaff } from "@/lib/student-instructions";
 import dynamic from "next/dynamic";
 const ExamScoreChart = dynamic(() => import("@/components/students/exam-score-chart").then(m => m.ExamScoreChart));
 import { AssignmentPanel } from "@/components/assignments/assignment-panel";
@@ -34,6 +36,9 @@ import {
   type Tone,
 } from "@/components/backoffice/ui";
 import { CalendarCheck, MessagesSquare, Phone, Scale } from "lucide-react";
+import { ConsentPanel } from "@/components/privacy/consent-panel";
+import { fullAge, todayConsentDate } from "@/lib/privacy/consent";
+import { isOnlineStaff } from "@/lib/roles";
 import { requireDashboardSession } from "../../_lib/page-guard";
 
 const ATTENDANCE_TYPE_MAP: Record<string, { label: string; tone: Tone }> = {
@@ -44,6 +49,8 @@ const ATTENDANCE_TYPE_MAP: Record<string, { label: string; tone: Tone }> = {
   APPROVED_ABSENT: { label: "공결", tone: "info" },
   NOTIFIED_ABSENT: { label: "미입실", tone: "gray" },
 };
+
+const dateKey = (d: Date) => d.toISOString().slice(0, 10);
 
 const CONSULTATION_STATUS: Record<string, { label: string; tone: Tone }> = {
   SCHEDULED: { label: "예정", tone: "info" },
@@ -58,7 +65,7 @@ export default async function StudentDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string }>;
 }) {
-  await requireDashboardSession();
+  const session = await requireDashboardSession();
   const { id: rawId } = await params;
   await searchParams; // 탭(?tab=)은 StudentDetailTabs 가 URL 에서 직접 읽는다
   const id = decodeURIComponent(rawId);
@@ -112,6 +119,11 @@ export default async function StudentDetailPage({
           },
         },
         examScores: { orderBy: { examDate: "desc" } },
+        consents: {
+          orderBy: { createdAt: "desc" },
+          take: 30,
+          select: { id: true, kind: true, agreed: true, channel: true, docVersion: true, agreedOn: true, under14: true, guardianName: true },
+        },
         assignments: {
           orderBy: { createdAt: "desc" },
           take: 20,
@@ -128,8 +140,13 @@ export default async function StudentDetailPage({
   }
 
   if (!student) notFound();
+  // 온라인 관리 학생은 온라인 학생 화면에서 본다. 그 화면은 온라인 직원만 열 수 있어서
+  // 자습실 직원은 여기 그대로 둔다 (보내면 홈으로 튕긴다)
+  if (student.isOnlineManaged && isOnlineStaff(session.user.role)) {
+    redirect(`/online/students/${encodeURIComponent(student.id)}`);
+  }
 
-  const [mentors, schoolRows, seatRows] = await Promise.all([
+  const [mentors, schoolRows, seatRows, instructions] = await Promise.all([
     prisma.user.findMany({
       // 학생 상세 페이지 멘토 재배정 picker — 퇴사자 제외
       where: { status: "ACTIVE", role: { in: ["SUPER_ADMIN", "DIRECTOR", "HEAD_MENTOR", "MENTOR"] } },
@@ -140,6 +157,7 @@ export default async function StudentDetailPage({
       where: { status: "ACTIVE", seat: { not: null }, id: { not: student.id } },
       select: { seat: true },
     }),
+    getStudentInstructionsForStaff(student.id),
   ]);
 
   const schools = [...new Set(schoolRows.map((s) => parseSchool(s.school ?? "")).filter(Boolean))].sort();
@@ -238,6 +256,18 @@ export default async function StudentDetailPage({
         <TabsContent value="info">
           <Section title="기본 정보 수정" description="원생 정보를 고친 뒤 아래 수정 버튼을 눌러 저장하세요.">
             <StudentForm student={student} mentors={mentors} schools={schools} occupiedSeats={occupiedSeats} />
+          </Section>
+          <Section
+            title="개인정보 동의"
+            description="입회할 때 받은 동의서를 등록해 두는 곳이에요. 동의를 거둬들이면 체크를 풀고 다시 남겨 주세요."
+            className="mt-x6"
+          >
+            <ConsentPanel
+              studentId={student.id}
+              rows={student.consents.map((c) => ({ ...c, agreedOn: dateKey(c.agreedOn) }))}
+              today={dateKey(todayConsentDate())}
+              under14Known={student.birthDate ? fullAge(student.birthDate, todayConsentDate()) < 14 : null}
+            />
           </Section>
         </TabsContent>
 
@@ -379,12 +409,17 @@ export default async function StudentDetailPage({
         </TabsContent>
 
         <TabsContent value="communications">
-          <Section>
-            <CommunicationPanel
-              studentId={student.id}
-              initialItems={student.communications}
-            />
-          </Section>
+          <div className="grid grid-cols-1 gap-x4 lg:grid-cols-2 lg:items-start">
+            <Section>
+              <CommunicationPanel
+                studentId={student.id}
+                initialItems={student.communications}
+              />
+            </Section>
+            <Section>
+              <InstructionPanel studentId={student.id} studentName={student.name} items={instructions} />
+            </Section>
+          </div>
         </TabsContent>
 
         <TabsContent value="scores">

@@ -9,8 +9,12 @@ import {
   MAX_PARENT_MESSAGE_LEN,
   normalizeExtraItems,
   parseDateKey,
+  calendarPeriodEnd,
+  daysInclusive,
+  monthEndOf,
   periodEndFor,
   periodsOverlap,
+  type ProratedCharge,
   type TuitionExtraItem,
 } from "@/lib/tuition/calc";
 import { dispatchTuitionEffects, type TuitionEffect } from "@/lib/tuition/effects";
@@ -26,6 +30,11 @@ export type IssueInvoiceInput = {
   periodStart: string;
   /** 1~12. 2 이상이면 선결제 */
   months: number;
+  /**
+   * 첫 달 일할(달 중간 입실 등) — 있으면 이용 기간은 달력 기준(시작일이 속한 달부터 months 번째 달 말일)이고
+   * 첫 달 수강료는 days × dailyRate. months 에는 일할 달도 센다 (15일 이후 입실 = 일할 + 다음 달 = 2)
+   */
+  prorated?: ProratedCharge | null;
   /** 월 수강료(원) */
   monthlyFee: number;
   /** 할인(원) */
@@ -66,11 +75,20 @@ export async function issueInvoice(
   if (!dueDate) throw new TuitionError("INVALID_INPUT", "납부 기한을 확인해 주세요");
   const extra = normalizeExtraItems(input.extraItems);
   if (!extra.ok) throw new TuitionError("INVALID_INPUT", extra.error);
+  const prorated = input.prorated ?? undefined;
+  if (prorated) {
+    if (periodStart.getUTCDate() === 1) throw new TuitionError("INVALID_INPUT", "1일에 시작하는 청구서는 일할로 내지 않습니다");
+    if (prorated.days > daysInclusive(periodStart, monthEndOf(periodStart))) {
+      throw new TuitionError("INVALID_INPUT", "일할 일수가 그달 남은 날보다 많습니다");
+    }
+  }
+  const periodEnd = prorated ? calendarPeriodEnd(periodStart, input.months) : periodEndFor(periodStart, input.months);
   const quote = calcInvoiceAmount({
     monthlyFee: input.monthlyFee,
     months: input.months,
     discount: input.discount,
     extraItems: extra.items,
+    prorated,
   });
   if (!quote.ok) throw new TuitionError("INVALID_INPUT", quote.error);
   const parentMessage = input.parentMessage?.trim() || null;
@@ -78,8 +96,7 @@ export async function issueInvoice(
     throw new TuitionError("INVALID_INPUT", `안내 메시지는 ${MAX_PARENT_MESSAGE_LEN}자 이내로 입력해 주세요`);
   }
 
-  const periodEnd = periodEndFor(periodStart, input.months);
-  const title = invoiceTitle(dateKey(periodStart), dateKey(periodEnd), input.months);
+  const title = invoiceTitle(dateKey(periodStart), dateKey(periodEnd), input.months, prorated?.days);
   const memo = input.memo?.trim().slice(0, MAX_MEMO_LEN) || null;
 
   const invoiceId = await prisma.$transaction(async (tx) => {
@@ -205,4 +222,52 @@ export async function cancelInvoice(invoiceId: string, reason: string, actor: Tu
   }, TUITION_TX);
 
   dispatchTuitionEffects(effects);
+}
+
+/**
+ * 취소한 청구서 삭제 — 잘못 발행했다가 바로 취소한 것처럼 돈이 오간 적 없는 건만 (결제·환불·현금영수증 기록이 하나도 없음).
+ * 학부모 안내 기록(TuitionNotice)은 함께 지워지고, 진행 기록(TuitionEvent)은 남긴 채 삭제했다는 기록을 하나 더 남긴다.
+ * 결제 행은 DB 에서도 청구서 삭제를 막는다(onDelete Restrict) — 확인과 삭제 사이에 끼어든 결제가 있어도 지워지지 않는다.
+ */
+export async function deleteCanceledInvoice(invoiceId: string, actor: TuitionActor): Promise<void> {
+  const found = await prisma.tuitionInvoice.findUnique({
+    where: { id: invoiceId },
+    select: { studentId: true },
+  });
+  if (!found) throw new TuitionError("NOT_FOUND", "청구서를 찾을 수 없습니다", 404);
+
+  await prisma.$transaction(async (tx) => {
+    await lockTuitionStudent(tx, found.studentId);
+
+    const invoice = await tx.tuitionInvoice.findUnique({
+      where: { id: invoiceId },
+      select: {
+        status: true,
+        title: true,
+        amount: true,
+        cancelReason: true,
+        student: { select: { name: true } },
+        _count: { select: { payments: true, refunds: true, cashReceipts: true } },
+      },
+    });
+    if (!invoice) throw new TuitionError("NOT_FOUND", "청구서를 찾을 수 없습니다", 404);
+    if (invoice.status !== "CANCELED") {
+      throw new TuitionError("INVALID_INPUT", "취소한 청구서만 삭제할 수 있습니다", 409);
+    }
+    const { payments, refunds, cashReceipts } = invoice._count;
+    if (payments + refunds + cashReceipts > 0) {
+      throw new TuitionError("INVALID_INPUT", "결제·환불 기록이 있는 청구서는 삭제할 수 없습니다", 409);
+    }
+
+    await tx.tuitionInvoice.delete({ where: { id: invoiceId } });
+    await recordTuitionEvent(tx, {
+      type: "INVOICE_DELETED",
+      source: "STAFF",
+      invoiceId,
+      actor,
+      detail: `청구서 삭제 — ${invoice.student.name} · ${invoice.title} · ${won(invoice.amount)}${
+        invoice.cancelReason ? ` (취소 사유: ${invoice.cancelReason})` : ""
+      }`,
+    });
+  }, TUITION_TX);
 }

@@ -488,6 +488,12 @@ export type StaffAttendanceItem = {
   scheduleEnd: string | null;
   seat: string | null;
   status: '입실' | '외출' | '퇴실' | '미입실' | '결석';
+  /** 오늘 공부 시간(분) — 입실~퇴실 − 외출. 예전 서버엔 없음 */
+  studyMinutes?: number;
+  /** 공부 타이머 — 지금 재고 있으면 과목·시작 시각. 예전 서버엔 없음 */
+  timer?: { subject: string | null; startedAt: string } | null;
+  /** 오늘 타이머 합계(분) */
+  timerMinutes?: number;
   time: string | null;
 };
 
@@ -845,6 +851,14 @@ export async function uploadMobileChatFile(
   chatId: string,
 ): Promise<MobileAttachment> {
   return uploadMobileFile(fileLike, { context: 'chat', chatId });
+}
+
+/** 가족 톡방 첨부 — 방은 학생 1명당 하나라 학생 id 로 권한을 확인한다 */
+export async function uploadMobileFamilyChatFile(
+  fileLike: UploadFileLike,
+  studentId: string,
+): Promise<MobileAttachment> {
+  return uploadMobileFile(fileLike, { context: 'family-chat', studentId });
 }
 
 /** 질문(Q&A) 문서 첨부 업로드 — PDF/HWP/DOC/PPT/XLSX 등. 이미지는 AttachmentPicker 사용. */

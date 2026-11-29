@@ -7,6 +7,7 @@ import type {
 } from "@/generated/prisma";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
+import { onDutyStaffIds } from "@/lib/staff-on-duty";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
@@ -28,6 +29,8 @@ const deviceSchema = z.object({
     answers: z.boolean(),
     mentoring: z.boolean(),
     tasks: z.boolean(),
+    // 가족 톡방 — 구버전 앱은 보내지 않으므로 선택 (없으면 기존 값 유지)
+    familyChat: z.boolean().optional(),
   }),
   projectId: z.string().uuid("EAS 프로젝트 ID를 확인하세요"),
 });
@@ -79,6 +82,7 @@ function categoryFilter(category: PushNotificationCategory) {
   if (category === "TASK") return { tasksEnabled: true };
   if (category === "QUESTION") return { questionsEnabled: true };
   if (category === "MENTORING") return { mentoringEnabled: true };
+  if (category === "FAMILY_CHAT") return { familyChatEnabled: true };
   return {};
 }
 
@@ -140,6 +144,7 @@ export async function registerMobilePushToken(
       projectId: data.projectId,
       questionsEnabled: data.preferences.answers,
       tasksEnabled: data.preferences.tasks,
+      familyChatEnabled: data.preferences.familyChat ?? true,
       token: data.expoPushToken,
     },
     update: {
@@ -153,6 +158,7 @@ export async function registerMobilePushToken(
       projectId: data.projectId,
       questionsEnabled: data.preferences.answers,
       tasksEnabled: data.preferences.tasks,
+      familyChatEnabled: data.preferences.familyChat,
     },
   });
   return { ok: true };
@@ -264,11 +270,12 @@ export async function sendMobilePush(input: {
   return { sent };
 }
 
-async function authUserIdsForAppUsers(appUserIds: (string | null)[]) {
+export async function authUserIdsForAppUsers(appUserIds: (string | null)[]) {
   const ids = [...new Set(appUserIds.filter((id): id is string => !!id))];
   if (ids.length === 0) return [];
   const users = await prisma.authUser.findMany({
-    where: { appUserId: { in: ids } },
+    // 퇴사·정지된 직원에게는 보내지 않는다 (담당자로 남아 있어도)
+    where: { appUserId: { in: ids }, appUser: { status: "ACTIVE" } },
     select: { id: true },
   });
   return users.map((user) => user.id);
@@ -301,7 +308,11 @@ async function assignedStaffAuthUserIds(studentId: string) {
   ];
   const assignedAuthUserIds = await authUserIdsForAppUsers(assignedIds);
   if (assignedAuthUserIds.length > 0) return assignedAuthUserIds;
+  return supervisorAuthUserIds();
+}
 
+/** 원장급(시스템 관리자·원장·총괄 멘토) */
+async function supervisorAuthUserIds() {
   const supervisors = await prisma.user.findMany({
     where: {
       role: { in: ["SUPER_ADMIN", "DIRECTOR", "HEAD_MENTOR"] },
@@ -312,6 +323,47 @@ async function assignedStaffAuthUserIds(studentId: string) {
   return authUserIdsForAppUsers(supervisors.map((user) => user.id));
 }
 
+/** 운영진 앱 알림 탭 시 이동 경로 — 앱 notification-routes.ts 허용 목록에 있는 것만 쓴다 */
+export const STAFF_PUSH_ROUTES = {
+  home: "/(staff)/(tabs)",
+  inbox: "/(staff)/(tabs)/inbox",
+  approvals: "/(staff)/approvals",
+  suggestions: "/(staff)/suggestions",
+} as const;
+
+/**
+ * 학생·학부모·방문자가 넣은 새 요청·신청 → 운영진 앱 푸시. 응답 뒤에 보내고 절대 throw 하지 않는다.
+ * 받는 사람: staffUserIds 가 있으면 그 직원(예: 채팅방 담당), 아니면 학생의 담당 운영진(없으면 원장급),
+ * 학생이 없거나 원장이 볼 건(입회 대기·신고·리포트 피드백)은 studentId: null → 원장급.
+ * onDuty: 바로 처리해야 하는 현장 신청(쪽잠·네트워크·현장 결제)은 지금 근무 중인 직원에게도.
+ * 받은 기기가 하나도 없으면 원장급에게 대신 보낸다 (sendToStaff).
+ * 웹은 사이드바 숫자(sidebar-badges.ts)와 새 건 알림창(dashboard-shell.tsx)이 따로 맡는다.
+ */
+export function queueStaffAlert(input: {
+  studentId: string | null;
+  staffUserIds?: (string | null)[];
+  onDuty?: boolean;
+  title: string;
+  body: string;
+  url: (typeof STAFF_PUSH_ROUTES)[keyof typeof STAFF_PUSH_ROUTES];
+  data?: PushData;
+}) {
+  runAfterResponse(async () => {
+    const primary = input.staffUserIds
+      ? await authUserIdsForAppUsers(input.staffUserIds)
+      : input.studentId
+        ? await assignedStaffAuthUserIds(input.studentId)
+        : await supervisorAuthUserIds();
+    const onDuty = input.onDuty ? await authUserIdsForAppUsers(await onDutyStaffIds()) : [];
+    return sendToStaff([...new Set([...primary, ...onDuty])], {
+      body: input.body.slice(0, 150),
+      category: "SYSTEM",
+      data: { ...input.data, url: input.url },
+      title: input.title,
+    });
+  });
+}
+
 async function safelySend(input: Parameters<typeof sendMobilePush>[0]) {
   try {
     return await sendMobilePush(input);
@@ -319,6 +371,21 @@ async function safelySend(input: Parameters<typeof sendMobilePush>[0]) {
     console.error("[mobile-push]", error);
     return { sent: 0 };
   }
+}
+
+/**
+ * 운영진에게 보내고, 받은 기기가 하나도 없으면(담당자가 앱 알림을 안 켰거나 퇴사) 원장급에게 대신 보낸다 —
+ * 학생·학부모가 넣은 건이 아무에게도 안 가는 일이 없게. 원장급도 기기가 없으면 웹 사이드바 숫자만 남는다.
+ */
+export async function sendToStaff(
+  authUserIds: string[],
+  message: Omit<Parameters<typeof sendMobilePush>[0], "authUserIds">,
+) {
+  const first = await safelySend({ ...message, authUserIds });
+  if (first.sent > 0) return first;
+  const tried = new Set(authUserIds);
+  const fallback = (await supervisorAuthUserIds()).filter((id) => !tried.has(id));
+  return fallback.length > 0 ? safelySend({ ...message, authUserIds: fallback }) : first;
 }
 
 export async function notifyAssignedStaffOfQuestion(input: {
@@ -338,8 +405,7 @@ export async function notifyAssignedStaffOfQuestion(input: {
     ...(await authUserIdsForAppUsers([question.claimedById])),
   ];
 
-  return safelySend({
-    authUserIds,
+  return sendToStaff([...new Set(authUserIds)], {
     body: `${question.student.name} 학생이 "${question.title}" 질문을 남겼습니다.`,
     category: "QUESTION",
     data: {
@@ -347,6 +413,21 @@ export async function notifyAssignedStaffOfQuestion(input: {
       url: "/(staff)/qna",
     },
     title: "새 학생 질문",
+  });
+}
+
+/** 새 학부모 요청 → 담당 운영진(담임 멘토·운영조교, 없으면 원장급). 학생 지시 받은함으로 연결 */
+export async function notifyAssignedStaffOfParentRequest(input: {
+  studentId: string;
+  studentName: string;
+  content: string;
+  hasDraft: boolean;
+}) {
+  return sendToStaff(await assignedStaffAuthUserIds(input.studentId), {
+    body: `${input.studentName} 학부모: ${input.content.slice(0, 100)}`,
+    category: "SYSTEM",
+    data: { url: "/(staff)/instructions" },
+    title: input.hasDraft ? "새 학부모 요청 · 지시 초안 준비됨" : "새 학부모 요청",
   });
 }
 
@@ -390,8 +471,7 @@ export async function notifyAssignedStaffOfTaskSubmission(input: {
     ...(await authUserIdsForAppUsers([task.createdById])),
   ];
 
-  return safelySend({
-    authUserIds,
+  return sendToStaff([...new Set(authUserIds)], {
     body: `${task.student.name} 학생이 "${task.title}"을 제출했습니다. (v${input.version})`,
     category: "TASK",
     data: { taskId: input.taskId, url: "/staff-tasks" },
@@ -475,12 +555,12 @@ export async function notifyParentsOfStudent(
 }
 
 /** 응답을 보낸 뒤 실행 (Vercel waitUntil). 요청 스코프 밖(스크립트·테스트)이면 그냥 비동기로. */
-function runAfterResponse(task: () => Promise<unknown>) {
+export function runAfterResponse(task: () => Promise<unknown>) {
   const run = async () => {
     try {
       await task();
     } catch (error) {
-      console.error("[mobile-push:parent]", error);
+      console.error("[mobile-push]", error);
     }
   };
   try {
@@ -488,6 +568,15 @@ function runAfterResponse(task: () => Promise<unknown>) {
   } catch {
     void run();
   }
+}
+
+/**
+ * 같은 사건을 가족 톡방에도 자동 알림으로 남긴다 (앱 알림은 위 학부모 푸시 하나만).
+ * family-chat.ts 가 이 파일의 sendMobilePush 를 쓰므로 순환 import 를 피해 실행할 때 불러온다.
+ */
+async function postToFamilyChat(studentId: string, content: string) {
+  const { postFamilySystemMessage } = await import("@/lib/family-chat");
+  await postFamilySystemMessage(studentId, content);
 }
 
 async function studentName(studentId: string) {
@@ -530,11 +619,13 @@ export function queueParentAttendancePush(
     const name = await studentName(studentId);
     if (!name) return;
     const copy = ATTENDANCE_COPY[event];
+    const body = `${name} 학생이 ${kstHhmm(at)}에 ${copy.verb}.`;
     await notifyParentsOfStudent(studentId, {
       title: copy.title,
-      body: `${name} 학생이 ${kstHhmm(at)}에 ${copy.verb}.`,
+      body,
       data: { url: PARENT_PUSH_ROUTES.home, kind: "attendance", event },
     });
+    await postToFamilyChat(studentId, body);
   });
 }
 
@@ -599,6 +690,7 @@ async function sendParentReportPush(studentId: string, kind: ParentReportKind) {
     body: `${name} 학생의 ${REPORT_LABEL[kind]}가 도착했어요. 지금 확인해 보세요.`,
     data: { url: PARENT_PUSH_ROUTES.reports, kind: "report", reportKind: kind },
   });
+  await postToFamilyChat(studentId, `${REPORT_LABEL[kind]}가 도착했어요. 학부모 앱 리포트 탭에서 볼 수 있어요.`);
 }
 
 /** 새 리포트 발송 알림 (월간 리포트 발송·온라인 리포트 발송 등, 학생 ID 기준) */

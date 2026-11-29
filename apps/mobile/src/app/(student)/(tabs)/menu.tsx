@@ -3,11 +3,14 @@ import {
   Bell,
   CalendarDays,
   CircleHelp,
+  ClipboardList,
   ClipboardCheck,
   Coins,
   FileText,
   GraduationCap,
   Headset,
+  Lock,
+  ListChecks,
   LogOut,
   Megaphone,
   MessageCircle,
@@ -45,6 +48,8 @@ import {
   useResponsive,
   type Tone,
 } from '@/design';
+import { FOCUS_ROUTE, FOCUS_SUPPORTED } from '@/features/student-focus/focus';
+import { INSTRUCTIONS_ROUTE } from '@/features/student-instructions/home-section';
 import { STUDENT_HOME_PATH, type StudentHomeResponse } from '@/lib/api/student-home';
 import { refreshBadges } from '@/lib/badges';
 import { useMobileQuery } from '@/lib/mobile-api';
@@ -61,6 +66,7 @@ const POINTS_ROUTE = '/(student)/points' as Href;
 const NAP_ROUTE = '/(student)/nap' as Href;
 const NETWORK_ROUTE = '/(student)/network' as Href;
 const SCHEDULE_ROUTE = '/(student)/schedule' as Href;
+const PLANNER_ROUTE = '/(student)/planner' as Href;
 const EXAMS_ROUTE = '/(student)/exams' as Href;
 const LUNCH_ROUTE = '/(student)/lunch' as Href;
 const CONTENTS_ROUTE = '/(student)/contents' as Href;
@@ -141,6 +147,7 @@ function MenuContent({
   const profileSub = [student.school, student.grade].filter(Boolean).join(' · ');
 
   const study: Item[] = [
+    { href: PLANNER_ROUTE, label: '공부 플래너', description: '하루·일주일 계획과 공부 시간', icon: ListChecks, tone: 'brand' },
     { href: '/(student)/(tabs)/tasks', label: '수행평가', icon: ClipboardCheck, tone: 'info', badge: badges.tasks },
     { href: '/(student)/feedback', label: '받은 피드백', icon: MessageCircle, tone: 'brand', badge: badges.feedback },
   ];
@@ -173,6 +180,14 @@ function MenuContent({
       badge: badges.chat,
     },
     {
+      href: INSTRUCTIONS_ROUTE,
+      label: '선생님 지시',
+      description: '선생님이 보낸 지시를 확인해요',
+      icon: ClipboardList,
+      tone: 'violet',
+      badge: badges.instructions ?? 0,
+    },
+    {
       href: '/(student)/suggestions',
       label: '건의사항',
       description: '불편한 점, 바라는 점을 알려 주세요',
@@ -199,6 +214,9 @@ function MenuContent({
       tone: 'info',
     },
   ];
+  // 집중 모드는 iOS 18+ 스크린 타임 전용 (안드로이드는 아직 없음)
+  if (FOCUS_SUPPORTED)
+    life.push({ href: FOCUS_ROUTE, label: '집중 모드', description: '공부할 때 딴짓 앱 잠그기', icon: Lock, tone: 'brand' });
   if (seasonal.lunchOpen)
     life.push({ href: LUNCH_ROUTE, label: '점심 도시락', icon: Utensils, tone: 'warn', value: '신청 가능' });
   if (seasonal.examOpenCount > 0)

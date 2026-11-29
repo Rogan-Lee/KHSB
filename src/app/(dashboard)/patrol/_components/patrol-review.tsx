@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Loader2, Pencil, Save, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,26 @@ function PatrolRecordRow({ rec, onSaved }: { rec: PatrolRecordItem; onSaved: () 
       <Button size="icon" variant="ghost" onClick={() => setEditing(false)} disabled={saving} aria-label="수정 취소">
         <X />
       </Button>
+    </li>
+  );
+}
+
+/** '양호' 기록 — 회차 종료 때 재실 학생 전원이 자동으로 채워져 수십 줄이라 접어 둔다. 펼치면 수정 가능. */
+function OkRecords({ records, onSaved }: { records: PatrolRecordItem[]; onSaved: () => void }) {
+  if (records.length === 0) return null;
+  return (
+    <li>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-x2 px-x5 py-x3 t4-medium text-fg-neutral-muted hover:bg-bg-layer-default-pressed">
+          <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+          이상 없음 <span className="tabular-nums">{records.length}명</span>
+        </summary>
+        <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
+          {records.map((rec) => (
+            <PatrolRecordRow key={rec.id} rec={rec} onSaved={onSaved} />
+          ))}
+        </ul>
+      </details>
     </li>
   );
 }
@@ -156,13 +177,7 @@ export function PatrolReview({ initialDate, initialRounds }: { initialDate: stri
   return (
     <div className="flex flex-col gap-x4">
       <Toolbar className="mb-0">
-        <Input
-          type="date"
-          value={date}
-          onChange={(e) => changeDate(e.target.value)}
-          aria-label="날짜"
-          className="w-auto tabular-nums"
-        />
+        <DatePicker value={date} onChange={(d) => d && changeDate(d)} aria-label="날짜" />
         {pending && (
           <span className="inline-flex items-center gap-x1 t3-regular text-fg-neutral-subtle">
             <Loader2 className="size-3.5 animate-spin" aria-hidden />
@@ -268,9 +283,10 @@ export function PatrolReview({ initialDate, initialRounds }: { initialDate: stri
                       <EmptyState compact title="점검 기록이 없어요" className="border-t border-stroke-neutral-muted" />
                     ) : (
                       <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
-                        {r.records.map((rec) => (
+                        {r.records.filter((rec) => rec.status !== "OK").map((rec) => (
                           <PatrolRecordRow key={rec.id} rec={rec} onSaved={refetch} />
                         ))}
+                        <OkRecords records={r.records.filter((rec) => rec.status === "OK")} onSaved={refetch} />
                       </ul>
                     )}
                   </Section>

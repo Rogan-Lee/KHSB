@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_TUITION_PRICING } from "@/lib/tuition/pricing";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    student: { findUnique: vi.fn(), findMany: vi.fn() },
+    student: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     tuitionInvoice: { findMany: vi.fn() },
     tuitionProfile: { upsert: vi.fn() },
     tuitionSetting: { upsert: vi.fn() },
@@ -16,6 +17,7 @@ vi.mock("@/lib/tuition/dev-origin", () => ({ devRequestOrigin: vi.fn(async () =>
 vi.mock("@/lib/tuition/core", () => ({
   issueInvoice: vi.fn(),
   cancelInvoice: vi.fn(),
+  deleteCanceledInvoice: vi.fn(),
   confirmOnsitePayment: vi.fn(),
   dismissOnsiteRequest: vi.fn(),
   requestRefund: vi.fn(),
@@ -39,6 +41,7 @@ import {
   cancelTuitionCashReceipt,
   cancelTuitionInvoice,
   confirmTuitionOnsitePayment,
+  deleteTuitionInvoice,
   dismissTuitionOnsiteRequest,
   exportTuitionCsv,
   getTuitionBillLink,
@@ -52,7 +55,9 @@ import {
   saveTuitionBillingAnchors,
   sendTuitionBillTalk,
   sendTuitionReminders,
+  updateTuitionPricing,
   updateTuitionProfile,
+  updateTuitionProfilesBulk,
   updateTuitionSetting,
   type TuitionSettingInput,
 } from "@/actions/tuition";
@@ -60,6 +65,7 @@ import { getTuitionInvoiceDetail } from "@/lib/tuition/admin-data";
 import {
   cancelCashReceipt,
   cancelInvoice,
+  deleteCanceledInvoice,
   confirmOnsitePayment,
   dismissOnsiteRequest,
   ensureBillToken,
@@ -118,10 +124,14 @@ const STAFF_ACTIONS: Record<string, () => Promise<{ ok: boolean }>> = {
 const FULL_ACCESS_ACTIONS: Record<string, () => Promise<{ ok: boolean }>> = {
   issueTuitionInvoices: () => issueTuitionInvoices([issueItem]),
   cancelTuitionInvoice: () => cancelTuitionInvoice("invoice-1", "금액 잘못 입력"),
+  deleteTuitionInvoice: () => deleteTuitionInvoice("invoice-1"),
   refundTuition: () => refundTuition({ invoiceId: "invoice-1", amount: 100_000, reason: "중도 퇴실" }),
   sendTuitionReminders: () => sendTuitionReminders(["invoice-1"], "REMIND"),
   updateTuitionSetting: () => updateTuitionSetting(settingInput),
   updateTuitionProfile: () => updateTuitionProfile({ studentId: "student-1", monthlyFee: null, billingPaused: false }),
+  updateTuitionProfilesBulk: () =>
+    updateTuitionProfilesBulk({ studentIds: ["student-1", "student-2"], field: "billingAnchor", value: "2026-11-01" }),
+  updateTuitionPricing: () => updateTuitionPricing(DEFAULT_TUITION_PRICING),
   saveTuitionBillingAnchors: () => saveTuitionBillingAnchors([{ studentId: "student-1", billingAnchor: "2026-10-25" }]),
   markTuitionCashReceiptIssued: () => markTuitionCashReceiptIssued("receipt-1", "A12345678"),
   cancelTuitionCashReceipt: () => cancelTuitionCashReceipt("receipt-1", "잘못 등록"),
@@ -135,6 +145,7 @@ const ALL_ACTIONS = { ...STAFF_ACTIONS, ...FULL_ACCESS_ACTIONS };
 const coreMocks = [
   issueInvoice,
   cancelInvoice,
+  deleteCanceledInvoice,
   confirmOnsitePayment,
   dismissOnsiteRequest,
   requestRefund,
@@ -161,6 +172,8 @@ beforeEach(() => {
   vi.mocked(auth).mockResolvedValue(director);
   vi.mocked(issueInvoice).mockResolvedValue({ invoiceId: "invoice-new" });
   vi.mocked(cancelInvoice).mockResolvedValue(undefined);
+  vi.mocked(deleteCanceledInvoice).mockResolvedValue(undefined);
+  vi.mocked(prisma.student.count).mockResolvedValue(2 as never);
   vi.mocked(confirmOnsitePayment).mockResolvedValue({ paymentId: "payment-1" });
   vi.mocked(dismissOnsiteRequest).mockResolvedValue(undefined);
   vi.mocked(requestRefund).mockResolvedValue({ refundId: "refund-1", status: "DONE", failMessage: null });
@@ -291,9 +304,28 @@ describe("issueTuitionInvoices", () => {
     expect(issueInvoice).toHaveBeenCalledTimes(2);
     expect(issueInvoice).toHaveBeenNthCalledWith(
       1,
-      { ...issueItem, studentId: "student-a", discount: 0, extraItems: [], parentMessage: null, memo: null, notify: true },
+      {
+        ...issueItem,
+        studentId: "student-a",
+        prorated: null,
+        discount: 0,
+        extraItems: [],
+        parentMessage: null,
+        memo: null,
+        notify: true,
+      },
       { id: "user-director", name: "원장" },
     );
+  });
+
+  it("일할 청구는 일수·일 단가를 함께 넘기고, 값이 틀리면 발행하지 않는다", async () => {
+    await issueTuitionInvoices([{ ...issueItem, prorated: { days: 12, dailyRate: 18_000 } }]);
+    expect(vi.mocked(issueInvoice).mock.calls[0][0].prorated).toEqual({ days: 12, dailyRate: 18_000 });
+
+    vi.mocked(issueInvoice).mockClear();
+    const res = await issueTuitionInvoices([{ ...issueItem, prorated: { days: 40, dailyRate: 18_000 } }]);
+    expect(issueInvoice).not.toHaveBeenCalled();
+    expect(res.ok && res.data.results[0]).toMatchObject({ ok: false, error: "일할 일수를 확인해 주세요" });
   });
 
   it("추가 항목과 학부모 안내 메시지를 다듬어 넘긴다", async () => {
@@ -504,6 +536,57 @@ describe("updateTuitionSetting", () => {
   });
 });
 
+describe("updateTuitionProfilesBulk", () => {
+  const ids = ["student-1", "student-2"];
+
+  it("고른 학생 모두에게 한 항목만 같은 값으로 저장한다", async () => {
+    await expect(updateTuitionProfilesBulk({ studentIds: ids, field: "billingAnchor", value: "2026-11-01" })).resolves.toEqual({
+      ok: true,
+      data: { updated: 2 },
+    });
+    const calls = vi.mocked(prisma.tuitionProfile.upsert).mock.calls.map((call) => call[0]);
+    expect(calls.map((c) => c.where.studentId)).toEqual(ids);
+    expect(calls[0].update).toEqual({ billingAnchor: new Date("2026-11-01T00:00:00.000Z"), updatedById: "user-director" });
+    expect(calls[1].create).toEqual({
+      studentId: "student-2",
+      billingAnchor: new Date("2026-11-01T00:00:00.000Z"),
+      updatedById: "user-director",
+    });
+  });
+
+  it("빈 값이면 비운다 — 청구 시작일·월 수강료·보류 사유, 청구 제외는 true/false", async () => {
+    await updateTuitionProfilesBulk({ studentIds: ids, field: "billingAnchor", value: null });
+    await updateTuitionProfilesBulk({ studentIds: ids, field: "monthlyFee", value: null });
+    await updateTuitionProfilesBulk({ studentIds: ids, field: "holdReason", value: "  " });
+    await updateTuitionProfilesBulk({ studentIds: ids, field: "billingPaused", value: true });
+    const updates = vi.mocked(prisma.tuitionProfile.upsert).mock.calls.filter((_, i) => i % 2 === 0).map((c) => c[0].update);
+    expect(updates).toEqual([
+      { billingAnchor: null, updatedById: "user-director" },
+      { monthlyFee: null, updatedById: "user-director" },
+      { holdReason: null, updatedById: "user-director" },
+      { billingPaused: true, updatedById: "user-director" },
+    ]);
+  });
+
+  it("틀린 입력·없는 학생은 아무것도 바꾸지 않는다", async () => {
+    const bad = [
+      { studentIds: [], field: "billingAnchor", value: "2026-11-01" },
+      { studentIds: ids, field: "memo", value: "x" },
+      { studentIds: ids, field: "billingPaused", value: "true" },
+      { studentIds: ids, field: "billingAnchor", value: "2026-02-30" },
+      { studentIds: ids, field: "monthlyFee", value: 10 },
+    ];
+    for (const input of bad) {
+      await expect(updateTuitionProfilesBulk(input as never)).resolves.toMatchObject({ ok: false, code: "INVALID_INPUT" });
+    }
+    vi.mocked(prisma.student.count).mockResolvedValue(1 as never);
+    await expect(
+      updateTuitionProfilesBulk({ studentIds: ids, field: "holdReason", value: "상담 중" }),
+    ).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(prisma.tuitionProfile.upsert).not.toHaveBeenCalled();
+  });
+});
+
 describe("updateTuitionProfile", () => {
   it("학생별 수강료를 저장한다", async () => {
     await expect(
@@ -532,6 +615,21 @@ describe("updateTuitionProfile", () => {
       code: "INVALID_INPUT",
     });
     expect(prisma.tuitionProfile.upsert).toHaveBeenCalledTimes(3);
+  });
+
+  it("보류 사유는 보낸 경우에만 바꾼다 — 글이면 저장, 빈 값이면 푼다, 100자 넘으면 거절", async () => {
+    const base = { studentId: "student-1", monthlyFee: null, billingPaused: false };
+    await updateTuitionProfile({ ...base, holdReason: " 반 변경 상담 중 " });
+    await updateTuitionProfile({ ...base, holdReason: "" });
+    await updateTuitionProfile(base);
+    const saved = vi.mocked(prisma.tuitionProfile.upsert).mock.calls.map((call) => call[0].update);
+    expect(saved[0]).toMatchObject({ holdReason: "반 변경 상담 중" });
+    expect(saved[1]).toMatchObject({ holdReason: null });
+    expect(saved[2]).not.toHaveProperty("holdReason");
+    await expect(updateTuitionProfile({ ...base, holdReason: "가".repeat(101) })).resolves.toMatchObject({
+      ok: false,
+      code: "INVALID_INPUT",
+    });
   });
 
   it("없는 학생이면 NOT_FOUND, 금액이 틀리면 INVALID_INPUT", async () => {
@@ -757,5 +855,30 @@ describe("결제사 알림톡 청구서 · 포인트 잔액", () => {
       code: "PROVIDER_UNAVAILABLE",
       error: expect.stringContaining("결제선생에 연결하지 못했습니다"),
     });
+  });
+});
+
+describe("updateTuitionPricing", () => {
+  it("검사를 통과한 산식만 설정에 저장한다", async () => {
+    const pricing = {
+      ...DEFAULT_TUITION_PRICING,
+      plans: DEFAULT_TUITION_PRICING.plans.map((plan) => (plan.key === "REGULAR" ? { ...plan, monthlyFee: 560_000 } : plan)),
+    };
+    await expect(updateTuitionPricing(pricing)).resolves.toEqual({ ok: true, data: undefined });
+    const data = { pricing, updatedById: "user-director" };
+    expect(prisma.tuitionSetting.upsert).toHaveBeenCalledWith({
+      where: { id: "default" },
+      create: { id: "default", ...data },
+      update: data,
+    });
+  });
+
+  it("틀린 값이면 저장하지 않고 어느 칸이 틀렸는지 알려 준다", async () => {
+    await expect(updateTuitionPricing({ ...DEFAULT_TUITION_PRICING, combineFromDay: 40 })).resolves.toMatchObject({
+      ok: false,
+      code: "INVALID_INPUT",
+      error: "다음 달과 묶는 입실일은 2~28일 사이로 적어 주세요",
+    });
+    expect(prisma.tuitionSetting.upsert).not.toHaveBeenCalled();
   });
 });

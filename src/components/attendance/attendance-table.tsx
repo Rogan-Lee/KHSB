@@ -9,6 +9,9 @@ import { createMeritDemerit } from "@/actions/merit-demerit";
 import { createStudyPlanReport } from "@/actions/study-plan-reports";
 import { toast } from "sonner";
 import { cn, MERIT_CATEGORIES } from "@/lib/utils";
+import { dayStudyMinutes } from "@/lib/study-time";
+
+import type { TimerSummary } from "@/lib/study-sessions";
 import type { AttendanceRecord, AttendanceSchedule, AttendanceType, DailyOuting, OutingSchedule, Student } from "@/generated/prisma";
 import { ArrowRightLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, ImagePlus, LogIn, LogOut, MessageSquare, PanelRightOpen, Pin, Plus, Save, Search, SearchX, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +29,10 @@ import { useColumnWidths } from "@/hooks/use-column-widths";
 import { ColResizeHandle } from "@/components/ui/col-resize-handle";
 import { Avatar, CountBadge, EmptyState, FilterChip, FormField, Segmented, StatusBadge, TONE_SOFT } from "@/components/backoffice/ui";
 import { ACTIVITY_TONE, AttendanceStateBadge, attendanceStateMeta } from "@/components/attendance/attendance-status";
+
+/** 분 → "2시간 5분" · 한 시간 안 되면 "53분" */
+const hoursMinutes = (min: number) =>
+  min >= 60 ? `${Math.floor(min / 60)}시간 ${min % 60}분` : `${min}분`;
 
 // 입퇴실 표 열 너비 기본값(px). 고정(좌측 sticky) 열은 sticky 오프셋과 맞물려 있어 조절 대상에서 제외.
 const ATTENDANCE_COL_DEFAULTS: Record<string, number> = {
@@ -49,6 +56,8 @@ type StudentWithAttendance = Pick<
   communications: CommunicationItem[];
   assignments: AssignmentItem[];
   vocabEnrollment?: { isActive: boolean } | null;
+  /** 공부 타이머 오늘 요약 (페이지가 loadTimerSummaries 로 붙임) */
+  timer?: TimerSummary;
 };
 
 type ScheduledOuting = Pick<OutingSchedule, "outStart" | "outEnd">;
@@ -1216,6 +1225,44 @@ export function AttendanceTable({ students, today, toolbarStart }: Props) {
                           </span>
                         )}
                       </div>
+                      {/* 오늘 공부 시간 — 저장된 기록 기준(학부모 앱·월간 리포트와 같은 계산), 화면은 30초마다 새로 받음 */}
+                      {(() => {
+                        const att = student.attendances[0];
+                        const min = att
+                          ? dayStudyMinutes(
+                              { ...att, outStart: null, outEnd: null },
+                              localOutings.get(student.id) ?? student.dailyOutings,
+                              { live: true },
+                            )
+                          : 0;
+                        const timer = student.timer;
+                        return (
+                          <>
+                            {min > 0 && (
+                              <div className="flex items-center gap-x1_5">
+                                <span className="w-6 shrink-0 t2-medium text-fg-neutral-subtle">공부</span>
+                                <span className="t3-bold tabular-nums text-fg-positive">
+                                  {hoursMinutes(min)}
+                                </span>
+                              </div>
+                            )}
+                            {/* 공부 타이머 — 학생 앱 플래너에서 직접 잰 시간 */}
+                            {timer && (timer.totalMinutes > 0 || timer.active) && (
+                              <div className="flex flex-wrap items-center gap-x1_5">
+                                <span className="shrink-0 t2-medium text-fg-neutral-subtle">타이머</span>
+                                {timer.totalMinutes > 0 && (
+                                  <span className="t3-bold tabular-nums text-fg-neutral">
+                                    {hoursMinutes(timer.totalMinutes)}
+                                  </span>
+                                )}
+                                {timer.active && (
+                                  <StatusBadge tone="brand">타이머 중 · {timer.active.subject ?? "과목 없음"}</StatusBadge>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </td>
 
@@ -1740,7 +1787,7 @@ export function AttendanceTable({ students, today, toolbarStart }: Props) {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>{resetTarget ? RESET_LABEL[resetTarget] : ""} 체크를 초기화할까요?</DialogTitle>
-            <DialogDescription>모든 원생의 {resetTarget ? RESET_LABEL[resetTarget] : ""} 체크가 지워져요. 되돌릴 수 없어요.</DialogDescription>
+            <DialogDescription>모든 원생의 {resetTarget ? RESET_LABEL[resetTarget] : ""} 체크가 지워져요. 되돌릴 수 없어요.{resetTarget === "schoolAnalysisDate" && " 정시 표시는 그대로 남아요."}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetTarget(null)} disabled={resetPending}>
@@ -1768,7 +1815,7 @@ export function AttendanceTable({ students, today, toolbarStart }: Props) {
           <Textarea
             value={notifiedAbsentReason}
             onChange={(e) => setNotifiedAbsentReason(e.target.value)}
-            placeholder="미입실 사유를 입력하세요 (예: 학교 시험, 병원 등)"
+            placeholder="미입실 사유를 입력하세요 (예: 학교 시험, 가족 행사 등)"
             rows={3}
             aria-label="미입실 사유"
           />

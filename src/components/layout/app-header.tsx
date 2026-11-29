@@ -3,7 +3,6 @@
 import { usePathname } from "next/navigation";
 import { ChevronRight, Menu, Search } from "lucide-react";
 import { useModKey } from "@/lib/nav-shortcuts";
-import { cn } from "@/lib/utils";
 import { locateNav } from "./nav-config";
 
 export function openCommandPalette() {
@@ -11,12 +10,12 @@ export function openCommandPalette() {
 }
 
 /**
- * 상단 바 — 현재 위치(그룹 › 메뉴)와 빠른 이동 검색.
- * 페이지 제목·설명·주요 버튼은 각 페이지의 PageHeader 가 담당한다.
+ * 상단 바 — 현재 위치(그룹 › 메뉴), 빠른 이동 검색.
+ * 여러 화면을 묶은 메뉴의 탭은 본문 맨 위(PageTabs)에 있다. 페이지 제목·설명·주요 버튼은 각 페이지의 PageHeader.
  */
 export function AppHeader({ onMenuClick }: { onMenuClick?: () => void }) {
   const pathname = usePathname();
-  const { group, item } = locateNav(pathname);
+  const loc = locateNav(pathname);
   const mod = useModKey();
 
   return (
@@ -28,29 +27,28 @@ export function AppHeader({ onMenuClick }: { onMenuClick?: () => void }) {
         type="button"
         onClick={onMenuClick}
         aria-label="메뉴 열기"
-        className="-ml-2 grid size-10 place-items-center rounded-r2 text-fg-neutral-muted transition-colors hover:bg-bg-transparent-pressed md:hidden"
+        className="-ml-2 grid size-10 shrink-0 place-items-center rounded-r2 text-fg-neutral-muted transition-colors hover:bg-bg-transparent-pressed md:hidden"
       >
         <Menu className="size-5" />
       </button>
 
       <nav aria-label="현재 위치" className="flex min-w-0 items-center gap-x1 t4-medium">
-        {group && (
+        {loc.group && (
           <>
-            <span className="hidden shrink-0 text-fg-neutral-subtle sm:inline">{group.label}</span>
+            <span className="hidden shrink-0 text-fg-neutral-subtle sm:inline">{loc.group.label}</span>
             <ChevronRight className="hidden size-4 shrink-0 text-fg-placeholder sm:block" aria-hidden />
           </>
         )}
-        <span className="truncate text-fg-neutral">{item?.label ?? "BackOffice"}</span>
+        <span className="truncate text-fg-neutral">
+          {(loc.tab ? loc.item?.label : loc.label) ?? "BackOffice"}
+        </span>
       </nav>
 
-      <div className="ml-auto flex items-center gap-x1">
+      <div className="ml-auto flex shrink-0 items-center gap-x1">
         <button
           type="button"
           onClick={openCommandPalette}
-          className={cn(
-            "hidden h-9 w-[260px] items-center gap-x2 rounded-r2 bg-bg-neutral-weak px-x3 text-left transition-colors md:flex",
-            "hover:bg-bg-neutral-weak-pressed",
-          )}
+          className="hidden h-9 w-[260px] items-center gap-x2 rounded-r2 bg-bg-neutral-weak px-x3 text-left transition-colors hover:bg-bg-neutral-weak-pressed md:flex"
         >
           <Search className="size-4 shrink-0 text-fg-neutral-subtle" aria-hidden />
           <span className="flex-1 truncate t4-regular text-fg-placeholder">메뉴 검색</span>

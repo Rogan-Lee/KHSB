@@ -7,7 +7,7 @@ import { latestIdsPerGroup } from "@/lib/db/latest-per-group";
 import { requireStaff } from "@/lib/roles";
 import { assertCanMessage } from "@/lib/safety";
 import { validateMagicLink } from "@/lib/student-auth";
-import { notifySlack } from "@/lib/slack";
+import { notifyAssignedStaffOfQuestion, runAfterResponse } from "@/lib/mobile-push";
 import { sanitizePortalAttachments } from "@/lib/portal-attachments";
 import {
   claimStudentQuestionFor,
@@ -82,9 +82,7 @@ export async function createStudentQuestion(params: {
     select: { id: true },
   });
 
-  notifySlack(
-    `📷 [학생 질문] ${session.student.name}(${session.student.grade}) · ${subject ?? "과목 미지정"} — "${title}"`
-  );
+  runAfterResponse(() => notifyAssignedStaffOfQuestion({ questionId: question.id }));
 
   revalidatePath("/questions");
   return { id: question.id };
@@ -262,9 +260,7 @@ export async function addStudentQuestionMessage(params: {
     }),
   ]);
 
-  notifySlack(
-    `💬 [학생 질문 추가] ${session.student.name} — "${question.title}"`
-  );
+  runAfterResponse(() => notifyAssignedStaffOfQuestion({ questionId: question.id }));
 
   revalidatePath("/questions");
   revalidatePath(`/questions/${question.id}`);
@@ -299,18 +295,35 @@ export async function markStudentQuestionRead(params: {
 type StaffInboxFilter = "open" | "mine" | "all";
 
 /** 공용 받은함 — 모든 운영진이 본다. */
-export async function listStaffQuestionInbox(params?: { filter?: StaffInboxFilter }) {
+export async function listStaffQuestionInbox(params?: { filter?: StaffInboxFilter; q?: string }) {
   const session = await auth();
   requireStaff(session?.user?.role);
   const me = session!.user.id;
   const filter: StaffInboxFilter = params?.filter ?? "open";
+  const q = params?.q?.trim().slice(0, 50);
 
-  const where =
+  const base =
     filter === "open"
       ? { status: "OPEN" as StudentQuestionStatus }
       : filter === "mine"
         ? { claimedById: me }
         : { status: { not: "ARCHIVED" as StudentQuestionStatus } };
+  const contains = { contains: q, mode: "insensitive" as const };
+  const where = q
+    ? {
+        AND: [
+          base,
+          {
+            OR: [
+              { title: contains },
+              { subject: contains },
+              { student: { name: contains } },
+              { student: { school: contains } },
+            ],
+          },
+        ],
+      }
+    : base;
 
   const questions = await prisma.studentQuestion.findMany({
     where,

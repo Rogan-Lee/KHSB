@@ -4,15 +4,16 @@ import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/roles";
 import {
-  bulkUpsertPhoneSubmitted,
+  bulkCreatePhoneChecks,
+  deletePhoneCheck,
   loadPhoneCheckBoard,
   upsertPhoneCheck,
-  type PhoneCheckRow,
+  type PhoneCheckBoardData,
 } from "@/lib/phone-check-core";
 import type { PhoneCheckStatus } from "@/generated/prisma";
 
 // 조회·저장 로직은 @/lib/phone-check-core (모바일 API 와 공유)
-export type { PhoneCheckRow } from "@/lib/phone-check-core";
+export type { PhoneCheckBoardData, PhoneCheckRow } from "@/lib/phone-check-core";
 
 async function requireSessionStaff() {
   const session = await auth();
@@ -20,10 +21,10 @@ async function requireSessionStaff() {
   return session!.user!;
 }
 
-/** 해당 날짜의 휴대폰 제출 검사 보드: ACTIVE 학생 전체(좌석순) + 입실 여부 + 검사 기록. */
-export async function getPhoneCheckBoard(date: string): Promise<PhoneCheckRow[]> {
+/** 해당 날짜·교시(0=입실 때)의 휴대폰 제출 검사 보드: ACTIVE 학생 전체(좌석순) + 자리 판정 + 검사 기록. */
+export async function getPhoneCheckBoard(date: string, period = 0): Promise<PhoneCheckBoardData> {
   await requireSessionStaff();
-  return loadPhoneCheckBoard(date);
+  return loadPhoneCheckBoard(date, { period });
 }
 
 /** 학생 1명 검사 상태 upsert. */
@@ -32,16 +33,29 @@ export async function setPhoneCheck(
   date: string,
   status: PhoneCheckStatus,
   note?: string,
+  period = 0,
 ): Promise<void> {
   const user = await requireSessionStaff();
-  await upsertPhoneCheck({ studentId, date, status, note, checkedById: user.id });
+  await upsertPhoneCheck({ studentId, date, status, note, checkedById: user.id, period });
   revalidatePath("/phone-check");
 }
 
-/** 다건 제출 처리 (입실자 일괄 제출용). */
-export async function bulkMarkSubmitted(date: string, studentIds: string[]): Promise<number> {
+/** 학생 1명 기록 지우기 (검사 중 누른 칸 되돌리기). */
+export async function clearPhoneCheck(studentId: string, date: string, period = 0): Promise<void> {
+  await requireSessionStaff();
+  await deletePhoneCheck(studentId, date, period);
+  revalidatePath("/phone-check");
+}
+
+/** 검사 완료 — 기록 없는 재실자를 제출(앞 교시 면제는 면제)로. 이미 기록된 학생은 그대로. */
+export async function completePhoneCheck(
+  date: string,
+  period: number,
+  submittedIds: string[],
+  exemptIds: string[] = [],
+): Promise<number> {
   const user = await requireSessionStaff();
-  const count = await bulkUpsertPhoneSubmitted(date, studentIds, user.id);
-  if (studentIds.length > 0) revalidatePath("/phone-check");
+  const count = await bulkCreatePhoneChecks(date, { submitted: submittedIds, exempt: exemptIds }, user.id, period);
+  if (count > 0) revalidatePath("/phone-check");
   return count;
 }

@@ -13,6 +13,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isFullAccess, requireFullAccess, requireStaff } from "@/lib/roles";
 import { getTuitionInvoiceDetail, type AdminInvoiceDetail } from "@/lib/tuition/admin-data";
+import { validatePricing, type TuitionPricing } from "@/lib/tuition/pricing";
 import {
   MAX_INVOICE_AMOUNT,
   MAX_INVOICE_MONTHS,
@@ -21,16 +22,19 @@ import {
   normalizeExtraItems,
   parseDateKey,
   parseReminderDays,
+  type ProratedCharge,
 } from "@/lib/tuition/calc";
 import {
   billUrl,
   cancelCashReceipt,
   cancelInvoice,
   confirmOnsitePayment,
+  deleteCanceledInvoice,
   dismissOnsiteRequest,
   ensureBillToken,
   getTuitionExport,
   getTuitionProviderBalance,
+  issueCashReceiptWithProvider,
   issueInvoice,
   markCashReceiptIssued,
   requestCashReceipt,
@@ -61,6 +65,7 @@ const REMINDER_BATCH_MAX = 200;
 const TALK_BATCH_MAX = 100;
 const REASON_MAX = 300;
 const MEMO_MAX = 300;
+const HOLD_REASON_MAX = 100;
 const CALC_BASIS_MAX = 300;
 const GUIDE_TEXT_MAX = 5000;
 const SETTING_DAYS_MAX = 60;
@@ -112,9 +117,20 @@ export type TuitionProfileInput = {
   monthlyFee: number | null;
   billingPaused: boolean;
   memo?: string | null;
-  /** 결제 기준일 YYYY-MM-DD. null 이면 지운다(등록일 기준으로 돌아간다). 생략하면 그대로 둔다 */
+  /** 청구 시작일 YYYY-MM-DD. null 이면 지운다. 생략하면 그대로 둔다 */
   billingAnchor?: string | null;
+  /** 보류 사유. 빈 값·null 이면 보류를 푼다. 생략하면 그대로 둔다 */
+  holdReason?: string | null;
 };
+
+/** 학생 여러 명에게 한 항목을 한 번에 바꾼다. 값이 null·빈 값이면 비운다 (청구 제외는 true/false) */
+export type TuitionProfileBulkInput =
+  | { studentIds: string[]; field: "billingAnchor"; value: string | null }
+  | { studentIds: string[]; field: "monthlyFee"; value: number | null }
+  | { studentIds: string[]; field: "holdReason"; value: string | null }
+  | { studentIds: string[]; field: "billingPaused"; value: boolean };
+
+const BULK_PROFILE_MAX = 500;
 
 export type TuitionBillingAnchorInput = { studentId: string; billingAnchor: string };
 
@@ -184,7 +200,7 @@ function parseDate(value: unknown, message: string): string {
 function parseAnchorOrNull(value: unknown): Date | null {
   if (value === null || value === "") return null;
   const day = typeof value === "string" ? parseDateKey(value) : null;
-  if (!day) invalid("결제 기준일을 확인해 주세요");
+  if (!day) invalid("청구 시작일을 확인해 주세요");
   return day;
 }
 
@@ -217,6 +233,16 @@ function parseCashReceipt(raw: unknown): TuitionCashReceiptInput {
   return { purpose, identifier: parsed.identifier };
 }
 
+/** 첫 달 일할 — 없으면 null. 일수·일 단가는 양의 정수 */
+function parseProrated(raw: unknown): ProratedCharge | null {
+  if (raw === undefined || raw === null) return null;
+  const value = raw as Record<string, unknown>;
+  return {
+    days: parseInteger(value.days, 1, 31, "일할 일수를 확인해 주세요"),
+    dailyRate: parseInteger(value.dailyRate, 1, MAX_INVOICE_AMOUNT, "일 단가를 확인해 주세요"),
+  };
+}
+
 function parseIssueItem(raw: unknown): IssueInvoiceInput {
   if (typeof raw !== "object" || raw === null) invalid("청구 내용을 확인해 주세요");
   const item = raw as Record<string, unknown>;
@@ -226,6 +252,7 @@ function parseIssueItem(raw: unknown): IssueInvoiceInput {
     studentId: parseId(item.studentId, "학생"),
     periodStart: parseDate(item.periodStart, "이용 시작일을 확인해 주세요"),
     months: parseInteger(item.months, 1, MAX_INVOICE_MONTHS, `개월 수는 1~${MAX_INVOICE_MONTHS} 사이여야 합니다`),
+    prorated: parseProrated(item.prorated),
     monthlyFee: parseInteger(item.monthlyFee, 1, MAX_INVOICE_AMOUNT, "월 수강료를 확인해 주세요"),
     discount:
       item.discount === undefined ? 0 : parseInteger(item.discount, 0, MAX_INVOICE_AMOUNT, "할인 금액을 확인해 주세요"),
@@ -330,6 +357,14 @@ export async function cancelTuitionInvoice(invoiceId: string, reason: string): P
       actor,
     ),
   );
+  revalidatePath("/tuition");
+  return result;
+}
+
+/** 취소한 청구서 삭제 — 결제·환불 기록이 없는 건만 (원장급) */
+export async function deleteTuitionInvoice(invoiceId: string): Promise<TuitionResult> {
+  const actor = await requireFullAccessActor();
+  const result = await runTuition(() => deleteCanceledInvoice(parseId(invoiceId, "청구서"), actor));
   revalidatePath("/tuition");
   return result;
 }
@@ -508,7 +543,7 @@ export async function getTuitionBillLink(invoiceId: string): Promise<TuitionResu
 }
 
 // ─── 현금영수증 ─────────────────────────────────────────────────────────
-// 발급 자체는 홈택스 등에서 한다. 여기서는 신청 정보·승인번호·취소를 기록한다.
+// 결제선생이 연결돼 있으면 여기서 바로 발급·취소한다. 아니면 홈택스 등에서 발급하고 승인번호·취소를 기록한다.
 
 /** 현금영수증 신청 정보 등록·수정 (직원 전체 — 현장에서 수납하며 번호를 받아 적는다) */
 export async function requestTuitionCashReceipt(input: {
@@ -542,7 +577,17 @@ export async function markTuitionCashReceiptIssued(
   return result;
 }
 
-/** 현금영수증 취소 기록 — 신청을 거두거나, 발급한 영수증을 취소한 뒤 남긴다 (원장급) */
+/** 결제선생으로 바로 발급 — 승인번호는 결제선생 응답에서 받는다 (원장급) */
+export async function issueTuitionCashReceipt(
+  cashReceiptId: string,
+): Promise<TuitionResult<{ approvalNumber: string }>> {
+  const actor = await requireFullAccessActor();
+  const result = await runTuition(() => issueCashReceiptWithProvider(parseId(cashReceiptId, "현금영수증"), actor));
+  revalidatePath("/tuition");
+  return result;
+}
+
+/** 현금영수증 취소 — 신청을 거두거나, 발급한 영수증을 취소한다. 결제선생으로 발급한 건은 결제선생에서도 취소 (원장급) */
 export async function cancelTuitionCashReceipt(cashReceiptId: string, reason: string): Promise<TuitionResult> {
   const actor = await requireFullAccessActor();
   const result = await runTuition(() =>
@@ -597,7 +642,7 @@ export async function updateTuitionSetting(values: TuitionSettingInput): Promise
         values.autoIssueLeadDays,
         0,
         AUTO_ISSUE_LEAD_DAYS_MAX,
-        `자동 청구 시점은 이용 종료 0~${AUTO_ISSUE_LEAD_DAYS_MAX}일 전 사이로 정해 주세요`,
+        `자동 청구 시점은 이용 시작 0~${AUTO_ISSUE_LEAD_DAYS_MAX}일 전 사이로 정해 주세요`,
       ),
       guideText: parseOptionalText(values.guideText, "학부모 안내문", GUIDE_TEXT_MAX),
       onsiteGuideText: parseOptionalText(values.onsiteGuideText, "현장 결제 안내문", GUIDE_TEXT_MAX),
@@ -628,6 +673,9 @@ export async function updateTuitionProfile(input: TuitionProfileInput): Promise<
       billingPaused: input.billingPaused,
       memo: parseOptionalText(input.memo, "메모", MEMO_MAX),
       ...(input.billingAnchor === undefined ? {} : { billingAnchor: parseAnchorOrNull(input.billingAnchor) }),
+      ...(input.holdReason === undefined
+        ? {}
+        : { holdReason: parseOptionalText(input.holdReason, "보류 사유", HOLD_REASON_MAX) }),
       updatedById: actor.id,
     };
     const student = await prisma.student.findUnique({ where: { id: studentId }, select: { id: true } });
@@ -637,6 +685,62 @@ export async function updateTuitionProfile(input: TuitionProfileInput): Promise<
       create: { studentId, ...data },
       update: data,
     });
+  });
+  revalidatePath("/tuition");
+  return result;
+}
+
+/** 학생별 수강료 일괄 입력 — 고른 학생 모두에게 한 항목(청구 시작일·월 수강료·보류 사유·청구 제외)을 같은 값으로 (원장급) */
+export async function updateTuitionProfilesBulk(
+  input: TuitionProfileBulkInput,
+): Promise<TuitionResult<{ updated: number }>> {
+  const actor = await requireFullAccessActor();
+  const result = await runTuition(async () => {
+    if (typeof input !== "object" || input === null) invalid("일괄 입력 내용을 확인해 주세요");
+    const studentIds = parseIdList(input.studentIds, "학생", BULK_PROFILE_MAX);
+    let data: { billingAnchor: Date | null } | { monthlyFee: number | null } | { holdReason: string | null } | { billingPaused: boolean };
+    switch (input.field) {
+      case "billingAnchor":
+        data = { billingAnchor: parseAnchorOrNull(input.value) };
+        break;
+      case "monthlyFee":
+        data = { monthlyFee: parseMonthlyFeeOrNull(input.value, "월 수강료") };
+        break;
+      case "holdReason":
+        data = { holdReason: parseOptionalText(input.value, "보류 사유", HOLD_REASON_MAX) };
+        break;
+      case "billingPaused":
+        if (typeof input.value !== "boolean") invalid("청구 제외 여부를 확인해 주세요");
+        data = { billingPaused: input.value };
+        break;
+      default:
+        invalid("바꿀 항목을 확인해 주세요");
+    }
+    const found = await prisma.student.count({ where: { id: { in: studentIds } } });
+    if (found !== studentIds.length) throw new TuitionError("NOT_FOUND", "학생을 찾을 수 없습니다", 404);
+    await prisma.$transaction(
+      studentIds.map((studentId) =>
+        prisma.tuitionProfile.upsert({
+          where: { studentId },
+          create: { studentId, ...data, updatedById: actor.id },
+          update: { ...data, updatedById: actor.id },
+        }),
+      ),
+    );
+    return { updated: studentIds.length };
+  });
+  revalidatePath("/tuition");
+  return result;
+}
+
+/** 수강료 산식 저장 (반별 금액·일할 기준) — 청구 일정·자동 청구가 다음 계산부터 이 값을 쓴다 */
+export async function updateTuitionPricing(pricing: TuitionPricing): Promise<TuitionResult> {
+  const actor = await requireFullAccessActor();
+  const result = await runTuition(async () => {
+    const checked = validatePricing(pricing);
+    if (!checked.ok) invalid(checked.error);
+    const data = { pricing: checked.pricing, updatedById: actor.id };
+    await prisma.tuitionSetting.upsert({ where: { id: "default" }, create: { id: "default", ...data }, update: data });
   });
   revalidatePath("/tuition");
   return result;
