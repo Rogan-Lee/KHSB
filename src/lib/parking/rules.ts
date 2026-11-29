@@ -1,5 +1,5 @@
 // 학부모 주차 등록 — 하루 한도(차단)와 부정 사용 의심 감지(표시·알림). 순수 함수, 기준값은 여기서만 바꾼다.
-// 한도만 등록을 막고, 나머지 의심 사유는 등록은 해 주되 어드민 표시 + 슬랙 알림으로 넘긴다 (2026-10-27 결정).
+// 한도만 등록을 막고, 나머지 의심 사유는 등록은 해 주되 어드민 표시 + 운영 알림으로 넘긴다 (2026-10-27 결정).
 
 export const PARKING_RULES = {
   /** 학생(가족)당 하루 등록 횟수 — 넘으면 차단 */
@@ -74,7 +74,7 @@ export function addDays(ymd: string, days: number): string {
  * history 는 최근 windowDays 일 기록(모든 학생). 반환:
  * - blocked: 차단 사유(학부모에게 보여 줄 문장) 또는 null
  * - flags: 이번 등록에 붙는 의심 사유
- * - newFlags: 이 가족의 최근 기록에 없던 사유 — 슬랙 알림은 이것만 보낸다 (매일 같은 알림 방지)
+ * - newFlags: 이 가족의 최근 기록에 없던 사유 — 운영 알림은 이것만 보낸다 (매일 같은 알림 방지)
  */
 export function checkParkingAttempt(attempt: ParkingAttempt, history: ParkingHistoryRow[]) {
   const R = PARKING_RULES;

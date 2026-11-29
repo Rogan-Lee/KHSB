@@ -1,6 +1,6 @@
 // 주차장 "방문차량 웹할인" 사이트(JSP) 연동 — 공식 API 가 없어 독서실 계정으로 로그인해 화면이 보내는 요청을 그대로 보낸다.
 // 흐름(2026-10-27 화면 확인): login.do → search.jsp(4자리 POST) → discount.jsp?carNo= → 버튼 링크 discount.do?…&dcCode=
-// ponytail: 화면 긁기라 업체가 화면을 바꾸면 깨진다 — 실패는 학부모에게 "시설로 문의" + 슬랙 알림으로 드러난다.
+// ponytail: 화면 긁기라 업체가 화면을 바꾸면 깨진다 — 실패는 학부모에게 "시설로 문의" + 운영 알림으로 드러난다.
 // 사이트가 http 뿐이고 로그인 성공 리다이렉트 주소에 비밀번호가 붙어 온다 — Location 을 로그·오류 문구에 절대 넣지 않는다.
 
 const MOCK = process.env.PARKING_WDC_URL === "mock" && process.env.NODE_ENV !== "production";

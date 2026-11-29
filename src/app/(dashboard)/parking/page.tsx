@@ -135,7 +135,7 @@ export default async function ParkingPage({ searchParams }: { searchParams: Prom
             <b className="text-fg-neutral">차단</b> — 학생 한 명당 하루 {PARKING_RULES.dailyLimit}번을 넘으면 등록을 막아요.
           </li>
           <li>
-            <b className="text-fg-neutral">의심 표시</b> — 등록은 처리하고 여기에 표시해요. 새로 걸린 사유는 슬랙으로도 알려요.
+            <b className="text-fg-neutral">의심 표시</b> — 등록은 처리하고 여기에 표시해요. 새로 걸린 사유는 운영 알림으로도 보내요.
             <ul className="mt-x1 list-[circle] pl-x5">
               {Object.values(PARKING_FLAG_LABEL).map((label) => (
                 <li key={label}>{label}</li>

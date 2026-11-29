@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ASK_FACILITY } from "@/lib/facility";
 import { MobileApiError } from "@/lib/mobile-auth";
+import { runAfterResponse } from "@/lib/mobile-push";
 import { parseMobileBody, type ParentChildRef } from "@/lib/mobile-parent-services";
 import {
   addDays,
@@ -101,11 +102,13 @@ export async function registerParentParking(authUserId: string, child: ParentChi
 
   if (result.ok) {
     await prisma.parkingRegistration.update({ where: { id }, data: { status: "OK" } });
-    if (check.newFlags.length > 0) void notifySlack(suspicionAlert(child.name, carNo, check.newFlags));
+    if (check.newFlags.length > 0) {
+      runAfterResponse(() => notifySlack(suspicionAlert(child.name, carNo, check.newFlags)));
+    }
     return { ok: true as const, message: `${carNo} 주차 등록을 마쳤어요.` };
   }
 
-  // 학부모에게는 안내 문장만 남기고, 사이트 쪽 원인은 슬랙·로그로 보낸다
+  // 학부모에게는 안내 문장만 남기고, 사이트 쪽 원인은 운영 알림·로그로 보낸다
   const message = {
     NOT_FOUND: `주차장에서 ${carNo} 차량을 찾지 못했어요. 번호를 확인해 주세요.`,
     ALREADY: `${carNo} 차량은 이번 주차에 이미 할인을 받았어요. 더 필요하면 ${ASK_FACILITY}`,
@@ -115,7 +118,7 @@ export async function registerParentParking(authUserId: string, child: ParentChi
   await prisma.parkingRegistration.update({ where: { id }, data: { status: "FAILED", message, flags: [] } });
   if (result.reason === "ERROR") {
     console.error("[parking]", result.detail);
-    void notifySlack(`[주차 등록 실패] ${child.name} 학생 학부모 · ${carNo} — ${result.detail}`);
+    runAfterResponse(() => notifySlack(`[주차 등록 실패] ${child.name} 학생 학부모 · ${carNo} — ${result.detail}`));
   }
   throw new MobileApiError(message, result.reason === "NOT_FOUND" ? 404 : result.reason === "ALREADY" ? 409 : 502);
 }
