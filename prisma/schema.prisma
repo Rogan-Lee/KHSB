@@ -425,6 +425,7 @@ model Student {
   vocabEnrollment      VocabTestEnrollment?
   vocabScores          VocabTestScore[]
   vocabAttempts        VocabAttempt[]
+  vocabDeferrals       VocabDeferral[]
   examSeatAssignments  ExamSeatAssignment[]
   examApplications     ExamApplication[]
   photos               Photo[]
@@ -1598,7 +1599,17 @@ model VocabTestEnrollment {
   enrolledAt   DateTime          @default(now())
   unenrolledAt DateTime?
 
+  // 진도 관리 (courseId 가 있으면 진도 대상). 학생별 값이 비면 반(VocabCourse) 기본값
+  courseId        String?
+  course          VocabCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  startDate       DateTime?    @db.Date // Day startDay 를 보는 첫 수업일 후보
+  startDay        Int          @default(1)
+  weekdayRules    Json? // [{from:"YYYY-MM-DD", days:[1..5]}] — null 이면 반 규칙
+  dailyPassScore  Int?
+  weeklyPassScore Int?
+
   @@unique([studentId])
+  @@index([courseId])
 }
 
 model VocabTestScore {
@@ -2121,6 +2132,59 @@ enum VocabAttemptStatus {
   EXPIRED // 만료/취소
 }
 
+enum VocabExamKind {
+  DAILY // 진도 일일 시험 (Day 1개)
+  WEEKLY // 진도 주간 점검 (Day 5개)
+  EXTRA // 선생님 출제 추가 시험 (기존 시험 전부)
+}
+
+// 영단어 진도 반 — 학생별 진도 계획의 기본값. 예정일은 저장하지 않고 src/lib/vocab-plan.ts 가 계산
+model VocabCourse {
+  id                 String                @id @default(cuid())
+  name               String
+  bookId             String
+  book               VocabBook             @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  weekdayRules       Json                  @default("[{\"from\":\"2000-01-01\",\"days\":[1,2,3,4,5]}]") // 수업 요일 (0=일), 적용 시작일별
+  dailyPassScore     Int                   @default(90)
+  weeklyPassScore    Int                   @default(85)
+  dailyQuestions     Int? // null = 그 Day 단어 전부
+  weeklyQuestions    Int                   @default(50)
+  direction          VocabExamDirection    @default(EN_TO_KO)
+  perQuestionSeconds Int                   @default(10)
+  isArchived         Boolean               @default(false)
+  createdById        String
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  enrollments        VocabTestEnrollment[]
+}
+
+// 학원 휴무일 — 전원 진도에서 빠지는 날
+model VocabClosedDay {
+  date      DateTime @id @db.Date
+  label     String?
+  createdAt DateTime @default(now())
+}
+
+// 영단어 시험 사유 연기 — 승인된 기간은 그 학생의 수업일에서 빠진다(이후 일정이 밀림)
+model VocabDeferral {
+  id            String    @id @default(cuid())
+  studentId     String
+  student       Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromDate      DateTime  @db.Date
+  toDate        DateTime  @db.Date
+  reason        String
+  status        NapStatus @default(PENDING)
+  requestedBy   String // STUDENT | PARENT | STAFF
+  requesterName String? // 학부모·직원 이름 스냅샷
+  decidedById   String?
+  decidedByName String?
+  decidedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+}
+
 // 단어장 — 관리자가 CSV 업로드/직접 입력으로 만든 영단어 묶음
 model VocabBook {
   id          String           @id @default(cuid())
@@ -2132,6 +2196,7 @@ model VocabBook {
   updatedAt   DateTime         @updatedAt
   entries     VocabBookEntry[]
   exams       VocabExam[]
+  courses     VocabCourse[]
 }
 
 // 단어장 항목 (영단어 1개)
@@ -2166,7 +2231,15 @@ model VocabExam {
   createdById        String
   createdAt          DateTime           @default(now())
   attempts           VocabAttempt[]
+  kind               VocabExamKind      @default(EXTRA)
+  courseId           String? // 진도 시험(DAILY·WEEKLY)이면 반 id — 반·Day 당 1개를 학생들이 같이 씀. 재시험은 null
+  dayFrom            Int? // DAILY k~k, WEEKLY 5j-4~5j
+  dayTo              Int?
+  dueDate            DateTime?          @db.Date // 추가 시험 마감 (지나면 밀린 과제)
+  passScore          Int? // 추가 시험 통과 기준 (null = 기준 없음)
+  retakeOnFail       Boolean            @default(false) // 추가 시험 미통과 시 재시험
 
+  @@unique([courseId, kind, dayFrom])
   @@index([bookId])
 }
 
@@ -2192,10 +2265,15 @@ model VocabAttempt {
   lastAccessIp   String?
   lastAccessUa   String?
   shuffleSeed    Int? // 학생별 셔플 시드(per-attempt isolation). null=레거시(unseeded)
+  dueDate           DateTime? @db.Date // 진도 시험: 시작할 때의 예정일 스냅샷 (지연 일수)
+  retakeOfAttemptId String? // 재시험이면 첫 응시 id (회차가 바뀌어도 첫 응시를 가리킴)
+  round             Int       @default(0) // 0=본시험, 1=1차 재시험…
+  reviewedAt        DateTime? // 직전 Day 복습 체크
 
   @@index([studentId])
   @@index([examId])
   @@index([expiresAt])
+  @@index([retakeOfAttemptId])
 }
 
 // 응시 문항별 답안 (출제 시 prompt/정답 스냅샷)

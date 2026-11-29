@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { getStudentVocabBadge } from "@/lib/mobile-vocab";
 import { prisma } from "@/lib/prisma";
 import { countUnackedInstructions } from "@/lib/student-instructions";
 import { countUnseenSuggestionUpdates } from "@/lib/suggestion-handling";
@@ -63,7 +64,7 @@ export type PortalBadgeCounts = {
  */
 export const getPortalBadgeCounts = cache(
   async (studentId: string): Promise<PortalBadgeCounts> => {
-    const [tasks, feedback, chat, vocabTotal, vocab, qna, suggestions, instructions] = await Promise.all([
+    const [tasks, feedback, chat, vocab, qna, suggestions, instructions] = await Promise.all([
       prisma.performanceTask.count({
         where: { studentId, status: { in: ["OPEN", "IN_PROGRESS", "NEEDS_REVISION"] } },
       }),
@@ -71,14 +72,12 @@ export const getPortalBadgeCounts = cache(
         where: { readByStudentAt: null, submission: { task: { studentId } } },
       }),
       countUnreadChatMessagesForStudent(studentId),
-      prisma.vocabAttempt.count({ where: { studentId } }),
-      prisma.vocabAttempt.count({
-        where: { studentId, status: { in: ["ASSIGNED", "IN_PROGRESS"] } },
-      }),
+      // 영단어 할 일(진도 오늘·밀림·재시험 + 추가 시험) — 10분 캐시
+      getStudentVocabBadge(studentId),
       countUnreadQuestionAnswersForStudent(studentId),
       countUnseenSuggestionUpdates(studentId),
       countUnackedInstructions(studentId),
     ]);
-    return { tasks, feedback, chat, vocab, hasVocab: vocabTotal > 0, qna, suggestions, instructions };
+    return { tasks, feedback, chat, vocab: vocab.todo, hasVocab: vocab.hasVocab, qna, suggestions, instructions };
   }
 );

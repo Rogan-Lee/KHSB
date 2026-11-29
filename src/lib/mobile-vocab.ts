@@ -1,3 +1,5 @@
+import { revalidateTag, unstable_cache } from "next/cache";
+
 import {
   finalizeVocabAttempt,
   startVocabAttempt,
@@ -5,6 +7,7 @@ import {
 } from "@/actions/vocab-online";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
+import { getStudentVocabPlan, todayKey } from "@/lib/vocab-plan-core";
 
 /**
  * 모바일 단어시험 — 학생 세션 인증 기반 래퍼.
@@ -74,6 +77,8 @@ function isPastDue(status: string, expiresAt: Date | null, now = Date.now()): bo
 /**
  * 학생의 단어시험 목록(최신 배정순).
  * 웹 포털(/s/[token]/vocab)과 같게 — 만료·취소(EXPIRED)와 기한이 지난 미제출 응시는 뺀다.
+ * 진도 시험(DAILY·WEEKLY, 그 재시험 포함)은 아직 안 낸 응시를 빼고 낸 것만 기록으로 둔다 —
+ * 볼 차례는 진도 목록(GET /student/vocab/plan)이 보여 준다. 옛 앱은 kind 를 몰라도 그대로 동작.
  */
 export async function getMobileVocabList(studentId: string) {
   const attempts = await prisma.vocabAttempt.findMany({
@@ -90,7 +95,7 @@ export async function getMobileVocabList(studentId: string) {
       submittedAt: true,
       expiresAt: true,
       exam: {
-        select: { title: true, questionCount: true, perQuestionSeconds: true },
+        select: { title: true, questionCount: true, perQuestionSeconds: true, kind: true },
       },
     },
   });
@@ -98,9 +103,11 @@ export async function getMobileVocabList(studentId: string) {
   const now = Date.now();
   const items = attempts
     .filter((a) => !isPastDue(a.status, a.expiresAt, now))
+    .filter((a) => a.exam.kind === "EXTRA" || a.status === "SUBMITTED")
     .map((a) => ({
       id: a.id,
       title: a.exam.title,
+      kind: a.exam.kind,
       status: a.status,
       statusLabel: statusLabel(a.status),
       questionCount: a.exam.questionCount,
@@ -121,6 +128,54 @@ export async function getMobileVocabList(studentId: string) {
       done: items.filter((i) => i.status === "SUBMITTED").length,
     },
   };
+}
+
+// ─── 배지용 할 일 수 ─────────────────────────────────────────────────
+
+const todoTag = (studentId: string) => `vocab-todo:${studentId}`;
+
+/** 응시 제출·연기 처리처럼 할 일 수가 바뀌는 곳에서 호출 (라우트·서버 액션 안에서만) */
+export function invalidateVocabTodo(studentId: string) {
+  revalidateTag(todoTag(studentId), { expire: 0 });
+}
+
+async function computeVocabBadge(studentId: string, today: string) {
+  const [view, openExtra, total] = await Promise.all([
+    getStudentVocabPlan(studentId, today),
+    // 선생님이 낸 추가 시험 중 아직 안 낸 본시험 (기한 지난 응시는 목록에서 빠지므로 제외)
+    prisma.vocabAttempt.count({
+      where: {
+        studentId,
+        status: { in: ["ASSIGNED", "IN_PROGRESS"] },
+        retakeOfAttemptId: null,
+        exam: { kind: "EXTRA" },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+    }),
+    prisma.vocabAttempt.count({ where: { studentId } }),
+  ]);
+  const plan = (view.plan?.items ?? []).filter(
+    (i) => i.status === "today" || i.status === "overdue" || i.status === "retake",
+  ).length;
+  return {
+    /** 진도(오늘·밀림·재시험) + 추가 시험(안 본 것·재시험) */
+    todo: plan + openExtra + view.extras.filter((e) => e.status === "retake").length,
+    /** 영단어 메뉴를 보여 줄지 — 응시 기록이 있거나 진도 대상 */
+    hasVocab: total > 0 || view.plan != null,
+  };
+}
+
+/**
+ * 학생 영단어 배지 — 앱이 1분마다, 포털은 화면마다 부른다.
+ * ponytail: 진도 계산은 응시 전체를 읽어서 10분 캐시(학생·날짜별). 앱 제출·연기 처리는 바로 비우고,
+ * 웹 응시(/v) 제출·직원 설정 변경은 최대 10분 늦게 반영 — 더 빨라야 하면 그쪽에서도 invalidateVocabTodo.
+ */
+export function getStudentVocabBadge(studentId: string) {
+  const today = todayKey();
+  return unstable_cache(() => computeVocabBadge(studentId, today), ["vocab-badge", studentId, today], {
+    revalidate: 600,
+    tags: [todoTag(studentId)],
+  })();
 }
 
 /** 응시 시작(또는 이어서 풀기). 문항 목록(정답 미포함) 반환. */
@@ -158,6 +213,7 @@ export async function finalizeMobileVocab(
 ) {
   const attempt = await ownedAttempt(studentId, attemptId);
   const result = await viaToken(() => finalizeVocabAttempt(attempt.token));
+  invalidateVocabTodo(studentId);
   return { attemptId, ...result };
 }
 

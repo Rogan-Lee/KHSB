@@ -2,18 +2,20 @@
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VocabBookManager, type VocabBookSummary } from "./vocab-book-manager";
-import { VocabExamCreator, type RosterStudent } from "./vocab-exam-creator";
+import { VocabExamCreator, type CourseRoster, type RosterStudent } from "./vocab-exam-creator";
 import { VocabResultsBoard, type ExamSummary } from "./vocab-results-board";
 
 export function VocabOnlinePanel({
   books,
   exams,
   students,
+  courses = [],
   canDeleteExam = false,
 }: {
   books: VocabBookSummary[];
   exams: ExamSummary[];
   students: RosterStudent[];
+  courses?: CourseRoster[];
   canDeleteExam?: boolean;
 }) {
   return (
@@ -30,7 +32,7 @@ export function VocabOnlinePanel({
         </TabsTrigger>
       </TabsList>
       <TabsContent value="exams">
-        <VocabExamCreator books={books} students={students} />
+        <VocabExamCreator books={books} students={students} courses={courses} />
       </TabsContent>
       <TabsContent value="results">
         <VocabResultsBoard exams={exams} students={students} canDelete={canDeleteExam} />

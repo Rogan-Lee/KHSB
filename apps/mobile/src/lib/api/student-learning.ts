@@ -80,6 +80,8 @@ export type StudentVocabItem = {
   submittedAt: string | null;
   /** 응시 마감 (없으면 기한 없음) */
   expiresAt: string | null;
+  /** 진도 일일·주간 시험인지 추가 시험인지 (구버전 서버는 없음 → EXTRA) */
+  kind?: VocabExamKind;
 };
 
 /** GET /student/vocab — 만료(기한 지난 미제출 포함)는 빠져 있다 */
@@ -147,4 +149,117 @@ export function finalizeStudentVocab(attemptId: string) {
     correctCount: number;
     totalQuestions: number;
   }>(`${studentVocabPath(attemptId)}/finalize`, 'POST', {});
+}
+
+// ─── 영단어 진도 (서버 src/lib/vocab-plan-core.ts StudentVocabPlanView) ───────────
+
+export const STUDENT_VOCAB_PLAN_PATH = `${STUDENT_VOCAB_PATH}/plan`;
+export const STUDENT_VOCAB_DEFERRALS_PATH = `${STUDENT_VOCAB_PATH}/deferrals`;
+
+export type VocabExamKind = 'DAILY' | 'WEEKLY' | 'EXTRA';
+export type VocabPlanKind = 'DAILY' | 'WEEKLY';
+export type VocabPlanItemStatus = 'upcoming' | 'today' | 'overdue' | 'passed' | 'retake';
+
+export type VocabPlanItem = {
+  key: string;
+  kind: VocabPlanKind;
+  dayFrom: number;
+  dayTo: number;
+  /** 예정일 "YYYY-MM-DD" */
+  dueDate: string;
+  status: VocabPlanItemStatus;
+  /** 첫 응시 id — 재시험 시작에 쓴다 */
+  rootAttemptId: string | null;
+  /** 시작했지만 아직 안 낸 응시 (이어 보기) */
+  openAttemptId: string | null;
+  takenOn: string | null;
+  lateDays: number;
+  firstScore: number | null;
+  latestScore: number | null;
+  retakeRounds: number;
+  passScore: number;
+  title: string;
+  startable: boolean;
+  /** 시작 전에 직전 Day 복습 체크가 필요한가 */
+  needsReview: boolean;
+  reviewLabel: string | null;
+};
+
+export type VocabPlanSummary = {
+  currentDay: number | null;
+  totalDays: number;
+  progressRate: number | null;
+  pace: 'on' | 'behind';
+  overdue: number;
+  openRetakes: number;
+  rate7d: number | null;
+  avgScore: number | null;
+  dueToday: boolean;
+  tookToday: boolean;
+  missedStreak: number;
+};
+
+export type VocabExtraStatus = 'todo' | 'overdue' | 'passed' | 'retake' | 'failed' | 'done';
+
+export type VocabExtra = {
+  attemptId: string;
+  title: string;
+  status: VocabExtraStatus;
+  dueDate: string | null;
+  assignedAt: string;
+  passScore: number | null;
+  firstScore: number | null;
+  latestScore: number | null;
+  retakeRounds: number;
+  openAttemptId: string | null;
+};
+
+export type VocabDeferralStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type VocabDeferral = {
+  id: string;
+  fromDate: string;
+  toDate: string;
+  reason: string;
+  status: VocabDeferralStatus;
+  requestedBy: 'STUDENT' | 'PARENT' | 'STAFF' | string;
+  requesterName: string | null;
+  decidedByName: string | null;
+  createdAt: string;
+};
+
+export type StudentVocabPlanResponse = {
+  today: string;
+  /** 진도 대상이 아니면 null */
+  plan: {
+    courseId: string;
+    courseName: string;
+    bookName: string;
+    startDate: string;
+    startDay: number;
+    totalDays: number;
+    thresholds: { daily: number; weekly: number };
+    summary: VocabPlanSummary;
+    items: VocabPlanItem[];
+  } | null;
+  extras: VocabExtra[];
+  deferrals: VocabDeferral[];
+  overdueCount: number;
+  openRetakeCount: number;
+};
+
+export type VocabDeferralInput = { fromDate: string; toDate: string; reason: string };
+
+/** 진도 시험 시작 — 이미 시작한 응시가 있으면 그 응시 id */
+export function startVocabPlanItem(input: { kind: VocabPlanKind; dayFrom: number; reviewed?: boolean }) {
+  return mutateMobileApi<{ attemptId: string }>(`${STUDENT_VOCAB_PLAN_PATH}/start`, 'POST', input);
+}
+
+/** 재시험 시작 — 첫 응시(본시험) id 로. 열린 재시험이 있으면 그 응시 id */
+export function startVocabRetake(rootAttemptId: string) {
+  return mutateMobileApi<{ attemptId: string }>(`${studentVocabPath(rootAttemptId)}/retake`, 'POST', {});
+}
+
+export function requestVocabDeferral(input: VocabDeferralInput) {
+  return mutateMobileApi<VocabDeferral>(STUDENT_VOCAB_DEFERRALS_PATH, 'POST', input);
 }

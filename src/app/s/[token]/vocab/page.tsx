@@ -4,6 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { AlarmClock, BookOpen, Check, Clock, SpellCheck } from "lucide-react";
 import { Badge, ButtonLink, EmptyState, IconTile, ListRow, Section } from "@/components/portal/ui";
 import { cn } from "@/lib/utils";
+import { getStudentVocabPlan } from "@/lib/vocab-plan-core";
+import {
+  VocabDeferralSection,
+  VocabPlanSections,
+  type ExtraRow,
+  type PlanRow,
+} from "./_components/vocab-plan-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -48,37 +55,99 @@ export default async function StudentVocabPage({
   const session = await validateMagicLink(token);
   if (!session) redirect("/s/expired");
 
-  const attempts = await prisma.vocabAttempt.findMany({
-    where: { studentId: session.student.id, status: { not: "EXPIRED" } },
-    orderBy: { assignedAt: "desc" },
-    select: {
-      id: true,
-      token: true,
-      status: true,
-      score: true,
-      correctCount: true,
-      totalQuestions: true,
-      assignedAt: true,
-      submittedAt: true,
-      expiresAt: true,
-      exam: { select: { title: true, questionCount: true, perQuestionSeconds: true } },
-    },
-  });
+  const [attempts, view] = await Promise.all([
+    prisma.vocabAttempt.findMany({
+      where: { studentId: session.student.id, status: { not: "EXPIRED" } },
+      orderBy: { assignedAt: "desc" },
+      select: {
+        id: true,
+        token: true,
+        status: true,
+        score: true,
+        correctCount: true,
+        totalQuestions: true,
+        assignedAt: true,
+        submittedAt: true,
+        expiresAt: true,
+        retakeOfAttemptId: true,
+        exam: { select: { title: true, questionCount: true, perQuestionSeconds: true, kind: true } },
+      },
+    }),
+    getStudentVocabPlan(session.student.id),
+  ]);
 
   // 응시 기한이 지난 미제출 시험은 /v 진입 시 EXPIRED 로 바뀌므로 목록에서도 뺀다
   const visible = attempts.filter(
     (a) => a.status === "SUBMITTED" || !a.expiresAt || !isPast(a.expiresAt)
   );
-  const todo = visible.filter((a) => a.status === "ASSIGNED");
-  const inProgress = visible.filter((a) => a.status === "IN_PROGRESS");
+  const byId = new Map(visible.map((a) => [a.id, a]));
+
+  // 진도: 밀린 것·재시험·오늘 것 + 다음 예정 1개만 화면에 넘긴다
+  const planItems = view.plan?.items ?? [];
+  const nextUpcoming = planItems.find((i) => i.status === "upcoming");
+  const rows: PlanRow[] = planItems
+    .filter((i) => i.status === "overdue" || i.status === "retake" || i.dueDate === view.today || i === nextUpcoming)
+    .map((i) => ({
+      key: i.key,
+      kind: i.kind,
+      dayFrom: i.dayFrom,
+      title: i.title,
+      dueDate: i.dueDate,
+      status: i.status,
+      startable: i.startable,
+      inProgress: !!i.openAttemptId,
+      needsReview: i.needsReview,
+      reviewLabel: i.reviewLabel,
+      rootAttemptId: i.rootAttemptId,
+      latestScore: i.latestScore,
+      passScore: i.passScore,
+      retakeRounds: i.retakeRounds,
+    }));
+
+  // 추가 시험: 밀린 것·재시험은 위 섹션으로, 나머지 안 본 본시험은 기존 카드로
+  const extras: ExtraRow[] = view.extras
+    .filter((e) => (e.status === "overdue" && byId.has(e.attemptId)) || e.status === "retake")
+    .map((e) => {
+      const root = byId.get(e.attemptId);
+      return {
+        attemptId: e.attemptId,
+        title: e.title,
+        status: e.status as ExtraRow["status"],
+        dueDate: e.dueDate,
+        href: e.status === "overdue" && root ? `/v/${root.token}` : null,
+        inProgress: root?.status === "IN_PROGRESS",
+        latestScore: e.latestScore,
+        passScore: e.passScore,
+        retakeRounds: e.retakeRounds,
+      };
+    });
+  const overdueExtraIds = new Set(extras.filter((e) => e.status === "overdue").map((e) => e.attemptId));
+  // 진도 시험·재시험 회차는 위 섹션에서 다루므로 카드로는 선생님이 낸 본시험만
+  const openExtra = visible.filter(
+    (a) =>
+      a.status !== "SUBMITTED" &&
+      a.exam.kind === "EXTRA" &&
+      !a.retakeOfAttemptId &&
+      !overdueExtraIds.has(a.id)
+  );
+  const todo = openExtra.filter((a) => a.status === "ASSIGNED");
+  const inProgress = openExtra.filter((a) => a.status === "IN_PROGRESS");
   const done = visible
     .filter((a) => a.status === "SUBMITTED")
     .sort(
       (x, y) => (y.submittedAt ?? y.assignedAt).getTime() - (x.submittedAt ?? x.assignedAt).getTime()
     );
   const open = [...inProgress, ...todo];
+  const deferrals = view.deferrals.map((d) => ({
+    id: d.id,
+    fromDate: d.fromDate,
+    toDate: d.toDate,
+    reason: d.reason,
+    status: d.status,
+    requestedBy: d.requestedBy,
+  }));
 
-  if (visible.length === 0) {
+  if (visible.length === 0 && !view.plan) {
     return (
       <Section className="mt-x2">
         <EmptyState
@@ -96,6 +165,25 @@ export default async function StudentVocabPage({
 
   return (
     <div className="flex flex-col gap-x3">
+      <VocabPlanSections
+        token={token}
+        today={view.today}
+        plan={
+          view.plan
+            ? {
+                courseName: view.plan.courseName,
+                currentDay: view.plan.summary.currentDay,
+                totalDays: view.plan.totalDays,
+                progressRate: view.plan.summary.progressRate,
+              }
+            : null
+        }
+        rows={rows}
+        extras={extras}
+      />
+
+      {view.plan && open.length > 0 && <h2 className="px-x1 pt-x3 t6-bold text-fg-neutral">추가 과제</h2>}
+      {!view.plan && (
       <div className="px-x1 pb-x2 pt-x3">
         <p className="t8-bold text-fg-neutral">
           {open.length > 0 ? (
@@ -110,6 +198,7 @@ export default async function StudentVocabPage({
           {open.length > 0 ? "한 번 제출한 시험은 다시 볼 수 없어요" : "새 시험이 배정되면 여기에 보여요"}
         </p>
       </div>
+      )}
 
       {open.map((a) => (
         <OpenExamCard key={a.id} attempt={a} />
@@ -152,6 +241,8 @@ export default async function StudentVocabPage({
           })}
         </Section>
       )}
+
+      {view.plan && <VocabDeferralSection token={token} deferrals={deferrals} />}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { ParentTuitionSummary } from '@/lib/api/parent-tuition';
+import type { VocabDeferral, VocabDeferralInput } from '@/lib/api/student-learning';
 import type { NetworkRequestKind, RequestStatus } from '@/lib/api/student-life';
 import { mutateMobileApi } from '@/lib/mobile-api';
 
@@ -17,6 +18,7 @@ export const parentServicePaths = {
   exams: (studentId: string) => `${BASE}/exam-applications${q(studentId)}`,
   inquiries: (studentId: string) => `${BASE}/inquiries${q(studentId)}`,
   notices: (studentId: string) => `${BASE}/notices${q(studentId)}`,
+  vocabDeferrals: (studentId: string) => `${BASE}/vocab/deferrals${q(studentId)}`,
   requests: (studentId: string) => `${BASE}/requests${q(studentId)}`,
 };
 
@@ -218,6 +220,11 @@ export type ParentNoticesResponse = {
   notices: ParentNotice[];
 };
 
+// ─── 영단어 시험 연기 신청 (응답 VocabDeferral[]) ─────────────────────
+
+export function requestParentVocabDeferral(studentId: string, input: VocabDeferralInput) {
+  return mutateMobileApi<VocabDeferral>(parentServicePaths.vocabDeferrals(studentId), 'POST', input);
+}
 // ─── 쪽잠·네트워크 신청 기록 ─────────────────────────────────────────
 // 서버: src/lib/mobile-parent-requests.ts — 학생 메모·사유는 오고, 처리한 직원은 내려오지 않는다.
 

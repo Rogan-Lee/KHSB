@@ -50,6 +50,7 @@ const STATIC_ROUTES = new Set([
   '/(parent)/inquiries',
   '/(parent)/notices',
   '/(parent)/tuition',
+  '/(parent)/vocab-deferral',
 ]);
 
 /** 상세 화면 (마지막 조각이 id) */

@@ -1,4 +1,4 @@
-// 모바일 직원 승인함 — 쪽잠 · 네트워크 · 포인트 교환 · 모의고사 신청.
+// 모바일 직원 승인함 — 쪽잠 · 네트워크 · 포인트 교환 · 모의고사 신청 · 영단어 시험 연기.
 // 결정 로직은 src/lib/request-decisions.ts (웹 서버 액션과 공용). 여기서는 목록 조회·입력 검증·
 // 이미 처리된 신청 방지·학생 푸시 문구만 담당한다. revalidatePath 는 라우트에서.
 
@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma";
 import { MobileApiError } from "@/lib/mobile-auth";
-import { sendMobilePush } from "@/lib/mobile-push";
+import { notifyParentsOfStudent, runAfterResponse, sendMobilePush } from "@/lib/mobile-push";
 import { NETWORK_KIND_LABELS } from "@/lib/network-requests";
 import { calcPointBalance } from "@/lib/points";
 import { prisma } from "@/lib/prisma";
@@ -18,8 +18,11 @@ import {
   type Decider,
 } from "@/lib/request-decisions";
 import { todayKST } from "@/lib/utils";
+import { invalidateVocabTodo } from "@/lib/mobile-vocab";
+import { decideVocabDeferral } from "@/lib/vocab-plan-core";
+import { dayOfWeek, type DateKey } from "@/lib/vocab-plan";
 
-export const APPROVAL_KINDS = ["nap", "network", "redemption", "exam-application"] as const;
+export const APPROVAL_KINDS = ["nap", "network", "redemption", "exam-application", "vocab-deferral"] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 const HISTORY_DAYS = 14;
@@ -38,7 +41,7 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 async function pendingCounts() {
   const today = todayKST();
-  const [nap, network, redemption, examApplication, fulfill] = await Promise.all([
+  const [nap, network, redemption, examApplication, fulfill, vocabDeferral] = await Promise.all([
     prisma.napRequest.count({ where: { status: "PENDING", date: { gte: today } } }),
     // 사용 시간이 지난 신청은 처리할 이유가 없어 뺀다 (웹 사이드바와 같은 기준)
     prisma.networkRequest.count({ where: { status: "PENDING", endAt: { gt: new Date() } } }),
@@ -51,6 +54,7 @@ async function pendingCounts() {
       },
     }),
     prisma.rewardRedemption.count({ where: { status: "APPROVED" } }),
+    prisma.vocabDeferral.count({ where: { status: "PENDING" } }),
   ]);
   return {
     nap,
@@ -59,7 +63,8 @@ async function pendingCounts() {
     examApplication,
     /** 승인됐지만 아직 지급 전인 포인트 교환 */
     fulfill,
-    total: nap + network + redemption + examApplication,
+    vocabDeferral,
+    total: nap + network + redemption + examApplication + vocabDeferral,
   };
 }
 
@@ -100,7 +105,7 @@ export async function getMobileStaffApprovals(options: { history: boolean }) {
   const since = new Date(Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000);
   const history = options.history;
 
-  const [summary, naps, networks, redemptions, exams] = await Promise.all([
+  const [summary, naps, networks, redemptions, exams, deferrals] = await Promise.all([
     pendingCounts(),
     prisma.napRequest.findMany({
       where: history
@@ -140,6 +145,14 @@ export async function getMobileStaffApprovals(options: { history: boolean }) {
         student: studentSelect,
         session: { select: { id: true, title: true, examDate: true, room: true, subjects: true } },
       },
+    }),
+    prisma.vocabDeferral.findMany({
+      where: history
+        ? { status: { in: ["APPROVED", "REJECTED"] }, decidedAt: { gte: since } }
+        : { status: "PENDING" },
+      orderBy: history ? { decidedAt: "desc" } : { fromDate: "asc" },
+      take: history ? HISTORY_LIMIT : 200,
+      include: { student: studentSelect },
     }),
   ]);
 
@@ -217,6 +230,22 @@ export async function getMobileStaffApprovals(options: { history: boolean }) {
       subjects: a.session.subjects,
       memo: a.memo,
     })),
+    ...deferrals.map((d) => ({
+      kind: "vocab-deferral" as const,
+      id: d.id,
+      status: d.status,
+      student: student(d.student),
+      requestedAt: d.createdAt.toISOString(),
+      decidedAt: iso(d.decidedAt),
+      decidedByName: d.decidedByName,
+      /** YYYY-MM-DD (양 끝 포함) */
+      fromDate: dateKey(d.fromDate),
+      toDate: dateKey(d.toDate),
+      reason: d.reason,
+      /** STUDENT | PARENT | STAFF */
+      requestedBy: d.requestedBy,
+      requesterName: d.requesterName,
+    })),
   ];
 
   return { mode: history ? ("history" as const) : ("pending" as const), summary, items };
@@ -233,6 +262,41 @@ const decisionSchema = z.object({
     .optional()
     .nullable(),
 });
+
+const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
+const fmtDay = (d: DateKey) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${WEEKDAY[dayOfWeek(d)]})`;
+
+/** 영단어 연기 기간 표기 — "11/20(금)" 또는 "11/20(금)~11/24(화)" */
+export function fmtDeferralRange(from: DateKey, to: DateKey) {
+  return from === to ? fmtDay(from) : `${fmtDay(from)}~${fmtDay(to)}`;
+}
+
+/**
+ * 영단어 연기 처리 결과 → 학생 푸시 문구. 학부모가 신청한 건이면 학부모에게도 바로 보낸다(응답 뒤).
+ * 웹 승인함(src/actions/vocab-deferral-approvals.ts)과 공용.
+ */
+export function vocabDeferralPush(
+  d: { id: string; studentId: string; fromDate: DateKey; toDate: DateKey; status: string; requestedBy: string },
+  note: string | null,
+): ApprovalPush {
+  const range = fmtDeferralRange(d.fromDate, d.toDate);
+  const approve = d.status === "APPROVED";
+  const title = approve ? "영단어 시험 연기 승인" : "영단어 시험 연기 거절";
+  const body = approve
+    ? `${range} 영단어 시험 연기가 승인됐어요. 이후 시험 일정이 함께 밀려요.`
+    : withReason(`${range} 영단어 시험 연기 신청이 거절됐어요.`, note);
+  if (d.requestedBy === "PARENT") {
+    runAfterResponse(() =>
+      notifyParentsOfStudent(d.studentId, { title, body, data: { url: "/(parent)/vocab-deferral" } }),
+    );
+  }
+  return {
+    studentId: d.studentId,
+    title,
+    body,
+    data: { kind: "vocab-deferral", id: d.id, type: "approval", url: "/(student)/vocab" },
+  };
+}
 
 export type ApprovalPush = {
   studentId: string;
@@ -336,6 +400,17 @@ export async function decideMobileStaffApproval(
               : withReason(`‘${r.itemName}’ 교환이 거절됐어요.`, note),
         data,
       } satisfies ApprovalPush,
+    };
+  }
+
+  if (kind === "vocab-deferral") {
+    // 대기 중인지·겹침 확인은 decideVocabDeferral 이 한다
+    const d = await decideVocabDeferral(id, approve ? "approve" : "reject", decider);
+    invalidateVocabTodo(d.student.id);
+    return {
+      result: { ok: true, kind, id, status: d.status },
+      paths: ["/approvals"],
+      push: vocabDeferralPush({ ...d, studentId: d.student.id }, note),
     };
   }
 

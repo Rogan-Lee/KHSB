@@ -187,8 +187,31 @@ function ApprovalBody({ item }: { item: ApprovalItem }) {
           {item.memo ? <Quote label="요청사항">{item.memo}</Quote> : null}
         </View>
       );
+    case 'vocab-deferral': {
+      const by = DEFERRAL_REQUESTER[item.requestedBy] ?? '신청';
+      return (
+        <View style={{ gap: space.x2 }}>
+          <View style={s.inline}>
+            <Badge tone="info">{item.requesterName ? `${by} · ${item.requesterName}` : by}</Badge>
+          </View>
+          <Text variant="t5-bold" tabular>
+            {item.fromDate === item.toDate
+              ? formatDateOnly(item.fromDate)
+              : `${formatDateOnly(item.fromDate)} ~ ${formatDateOnly(item.toDate)}`}
+          </Text>
+          <Text variant="t4-regular" color="neutralSubtle">
+            승인하면 이 기간 시험 일정이 뒤로 밀려요
+          </Text>
+          <Quote label="사유">{item.reason}</Quote>
+        </View>
+      );
+    }
+    default:
+      return null;
   }
 }
+
+const DEFERRAL_REQUESTER: Record<string, string> = { STUDENT: '학생 신청', PARENT: '학부모 신청', STAFF: '선생님 등록' };
 
 function DecisionFooter({ item }: { item: ApprovalItem }) {
   const by = item.decidedByName ?? '운영진';
@@ -269,6 +292,7 @@ const REJECT_PLACEHOLDER: Record<ApprovalKind, string> = {
   network: '예) 자습 시간에는 허용하기 어려워요',
   redemption: '예) 이번 달 상품 재고가 없어요',
   'exam-application': '예) 신청 정원이 마감됐어요',
+  'vocab-deferral': '예) 그날은 정상 일정대로 시험을 봐야 해요',
 };
 
 export function RejectSheet({

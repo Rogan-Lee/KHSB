@@ -1,4 +1,4 @@
-import { ClipboardCheck, Gift, History, Moon, Wifi, type LucideIcon } from 'lucide-react-native';
+import { ClipboardCheck, Gift, History, Moon, SpellCheck, Wifi, type LucideIcon } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -42,13 +42,14 @@ import { useResponsive } from '@/lib/responsive';
 
 type Mode = 'pending' | 'history';
 
-const KINDS: ApprovalKind[] = ['nap', 'network', 'redemption', 'exam-application'];
+const KINDS: ApprovalKind[] = ['nap', 'network', 'redemption', 'exam-application', 'vocab-deferral'];
 
 const TAB_LABEL: Record<ApprovalKind, string> = {
   nap: '쪽잠',
   network: '네트워크',
   redemption: '포인트',
   'exam-application': '모의고사',
+  'vocab-deferral': '영단어',
 };
 
 const KIND_ICON: Record<ApprovalKind, LucideIcon> = {
@@ -56,6 +57,7 @@ const KIND_ICON: Record<ApprovalKind, LucideIcon> = {
   network: Wifi,
   redemption: Gift,
   'exam-application': ClipboardCheck,
+  'vocab-deferral': SpellCheck,
 };
 
 const SUMMARY_KEY = {
@@ -63,6 +65,7 @@ const SUMMARY_KEY = {
   network: 'network',
   redemption: 'redemption',
   'exam-application': 'examApplication',
+  'vocab-deferral': 'vocabDeferral',
 } as const;
 
 function successMessage(item: ApprovalItem, decision: ApprovalDecision) {
@@ -96,7 +99,7 @@ export default function StaffApprovalsScreen() {
 
   // 처음 대기 목록을 받으면 대기 건이 있는 첫 종류로 (이후엔 직원이 고른 대로)
   if (kindChoice === null && data?.mode === 'pending') {
-    setKindChoice(KINDS.find((k) => data.summary[SUMMARY_KEY[k]] > 0) ?? 'nap');
+    setKindChoice(KINDS.find((k) => (data.summary[SUMMARY_KEY[k]] ?? 0) > 0) ?? 'nap');
   }
   const kind: ApprovalKind = kindChoice ?? 'nap';
 

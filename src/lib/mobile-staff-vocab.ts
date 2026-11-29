@@ -166,7 +166,9 @@ export async function getStaffVocabOverview(now = new Date()) {
       take: 120,
       select: attemptSelect,
     }),
+    // 진도 시험(반·Day 별 자동 생성)은 빼고 선생님이 낸 시험만
     prisma.vocabExam.findMany({
+      where: { kind: "EXTRA" },
       orderBy: { createdAt: "desc" },
       take: 40,
       select: examSelect,
@@ -238,8 +240,10 @@ export async function assignStaffVocabExam(
   input: unknown,
 ) {
   const data = parseBody(assignSchema, input);
-  const exam = await prisma.vocabExam.findUnique({ where: { id: examId }, select: { id: true } });
+  const exam = await prisma.vocabExam.findUnique({ where: { id: examId }, select: { id: true, kind: true } });
   if (!exam) throw new MobileApiError("시험을 찾을 수 없습니다", 404);
+  // 진도 시험은 학생이 진도에 맞춰 직접 시작한다 — 배정하면 진도 계산이 꼬인다
+  if (exam.kind !== "EXTRA") throw new MobileApiError("진도 시험은 배정할 수 없어요", 409);
 
   const uniqueIds = [...new Set(data.studentIds)];
   const valid = await prisma.student.findMany({
