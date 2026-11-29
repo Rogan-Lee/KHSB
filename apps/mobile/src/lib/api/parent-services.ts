@@ -217,7 +217,7 @@ export type ParentNoticesResponse = {
 };
 
 // ─── 쪽잠·네트워크 신청 기록 ─────────────────────────────────────────
-// 서버: src/lib/mobile-parent-requests.ts — 학생 메모·사유와 처리한 직원은 내려오지 않는다.
+// 서버: src/lib/mobile-parent-requests.ts — 학생 메모·사유는 오고, 처리한 직원은 내려오지 않는다.
 
 export type ParentRequestsResponse = {
   /** 조회 기간 (최근 N일) */
@@ -229,6 +229,8 @@ export type ParentRequestsResponse = {
     /** "HH:MM" */
     startTime: string;
     durationMin: number;
+    /** 학생이 적은 메모 */
+    note: string | null;
     status: RequestStatus;
     decidedAt: string | null;
   }[];
@@ -238,6 +240,8 @@ export type ParentRequestsResponse = {
     target: string | null;
     startAt: string;
     endAt: string;
+    /** 학생이 적은 사유 */
+    reason: string;
     status: RequestStatus;
     decidedAt: string | null;
   }[];

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { todayKST } from "@/lib/utils";
 
 // 학부모 앱 — 자녀의 쪽잠·네트워크 사용 신청 기록 (최근 30일, 최신순).
-// 홈 타임라인 쪽잠과 같은 원칙: 학생 메모(note)·사유(reason)와 처리한 직원(decidedBy*)은 내려 주지 않는다.
+// 학생이 적은 메모(note)·사유(reason)는 보여 주고(2026-11-29 사용자 결정), 처리한 직원(decidedBy*)은 내려 주지 않는다.
 // 행은 select 로 고른 뒤에도 필드를 하나씩 옮겨 담는다 — 컬럼이 늘어도 응답에 새지 않게.
 
 export const PARENT_REQUEST_DAYS = 30;
@@ -18,13 +18,13 @@ export async function getParentRequests(studentId: string) {
       where: { studentId, date: { gte: since } },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       take: MAX_ROWS,
-      select: { id: true, date: true, startTime: true, durationMin: true, status: true, decidedAt: true },
+      select: { id: true, date: true, startTime: true, durationMin: true, note: true, status: true, decidedAt: true },
     }),
     prisma.networkRequest.findMany({
       where: { studentId, createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
-      select: { id: true, kind: true, target: true, startAt: true, endAt: true, status: true, decidedAt: true },
+      select: { id: true, kind: true, target: true, startAt: true, endAt: true, reason: true, status: true, decidedAt: true },
     }),
   ]);
 
@@ -35,6 +35,7 @@ export async function getParentRequests(studentId: string) {
       date: n.date.toISOString().slice(0, 10),
       startTime: n.startTime,
       durationMin: n.durationMin,
+      note: n.note,
       status: n.status,
       decidedAt: n.decidedAt?.toISOString() ?? null,
     })),
@@ -44,6 +45,7 @@ export async function getParentRequests(studentId: string) {
       target: r.target,
       startAt: r.startAt.toISOString(),
       endAt: r.endAt.toISOString(),
+      reason: r.reason,
       status: r.status,
       decidedAt: r.decidedAt?.toISOString() ?? null,
     })),

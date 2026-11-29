@@ -25,7 +25,7 @@ import { ChildChips, useParentChild } from '@/lib/parent-child';
 import { useResponsive } from '@/lib/responsive';
 
 // 쪽잠·네트워크 사용 신청 기록 — 자녀가 신청하고 직원이 승인·거절한 내역(최근 30일).
-// 학생 화면(nap-sections · network-sections)과 같은 줄 모양. 학생 메모·사유·처리한 직원은 서버가 내려 주지 않는다.
+// 학생 화면(nap-sections · network-sections)과 같은 줄 모양. 학생 메모·사유는 보이고, 처리한 직원은 서버가 내려 주지 않는다.
 
 type Tab = 'nap' | 'network';
 
@@ -82,6 +82,16 @@ export default function ParentRequestsScreen() {
   );
 }
 
+/** 학생이 적은 메모·사유 줄 — 비었으면 없음 */
+function Reason({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <Text variant="t4-regular" color="neutralMuted" style={{ marginTop: space.x0_5 }}>
+      {text}
+    </Text>
+  );
+}
+
 /** 처리 시각 줄 — 대기 중이면 없음 */
 function Decided({ at }: { at: string | null }) {
   if (!at) return null;
@@ -123,6 +133,7 @@ function NapList({ naps, days }: { naps: ParentRequestsResponse['naps']; days: n
                 <Text variant="t4-regular" color="neutralMuted" tabular>
                   {n.date === today ? '오늘' : fmtDateDow(n.date)}
                 </Text>
+                <Reason text={n.note} />
                 <Decided at={n.decidedAt} />
               </View>
             }
@@ -166,6 +177,7 @@ function NetworkList({ requests, days }: { requests: ParentRequestsResponse['net
                 <Text variant="t4-regular" color="neutralMuted" tabular>
                   {fmtRange(r.startAt, r.endAt)}
                 </Text>
+                <Reason text={r.reason} />
                 <Decided at={r.decidedAt} />
               </View>
             }

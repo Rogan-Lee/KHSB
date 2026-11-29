@@ -37,7 +37,7 @@ describe("GET /api/mobile/v1/parent/requests", () => {
         startTime: "13:30",
         durationMin: 20,
         status: "APPROVED",
-        note: "학생메모비밀",
+        note: "학생메모",
         decidedById: "staff-1",
         decidedByName: "직원이름",
         decidedAt,
@@ -52,7 +52,7 @@ describe("GET /api/mobile/v1/parent/requests", () => {
         target: "ebsi.co.kr",
         startAt: new Date("2026-11-28T06:00:00Z"),
         endAt: new Date("2026-11-28T07:00:00Z"),
-        reason: "사유비밀",
+        reason: "EBS 강의",
         status: "REJECTED",
         appliedAt: null,
         decidedById: "staff-1",
@@ -70,7 +70,7 @@ describe("GET /api/mobile/v1/parent/requests", () => {
     expect(db.networkRequest.findMany).not.toHaveBeenCalled();
   });
 
-  it("내 자녀 기록만 조회하고, 학생 메모·사유·처리 직원은 내려 주지 않는다", async () => {
+  it("내 자녀 기록만 조회하고, 학생 메모·사유는 보여 주고 처리 직원은 내려 주지 않는다", async () => {
     const res = await get("kid-1");
     expect(res.status).toBe(200);
 
@@ -78,13 +78,13 @@ describe("GET /api/mobile/v1/parent/requests", () => {
       const args = fn.mock.calls[0][0] as { where: { studentId: string }; select: Record<string, boolean> };
       expect(args.where.studentId).toBe("kid-1");
       expect(Object.keys(args.select)).not.toEqual(
-        expect.arrayContaining([expect.stringMatching(/^(note|reason|decidedBy)/)]),
+        expect.arrayContaining([expect.stringMatching(/^decidedBy/)]),
       );
     }
 
     const body = await res.json();
     expect(body.naps).toEqual([
-      { id: "nap-1", date: "2026-11-28", startTime: "13:30", durationMin: 20, status: "APPROVED", decidedAt: decidedAt.toISOString() },
+      { id: "nap-1", date: "2026-11-28", startTime: "13:30", durationMin: 20, note: "학생메모", status: "APPROVED", decidedAt: decidedAt.toISOString() },
     ]);
     expect(body.network).toEqual([
       {
@@ -93,11 +93,12 @@ describe("GET /api/mobile/v1/parent/requests", () => {
         target: "ebsi.co.kr",
         startAt: "2026-11-28T06:00:00.000Z",
         endAt: "2026-11-28T07:00:00.000Z",
+        reason: "EBS 강의",
         status: "REJECTED",
         decidedAt: decidedAt.toISOString(),
       },
     ]);
     const raw = JSON.stringify(body);
-    for (const secret of ["학생메모비밀", "사유비밀", "직원이름", "staff-1"]) expect(raw).not.toContain(secret);
+    for (const secret of ["직원이름", "staff-1"]) expect(raw).not.toContain(secret);
   });
 });
