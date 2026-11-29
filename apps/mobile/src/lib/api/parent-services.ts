@@ -1,5 +1,6 @@
 import type { ParentTuitionSummary } from '@/lib/api/parent-tuition';
 import type { VocabDeferral, VocabDeferralInput } from '@/lib/api/student-learning';
+import type { NetworkRequestKind, RequestStatus } from '@/lib/api/student-life';
 import { mutateMobileApi } from '@/lib/mobile-api';
 
 // 학부모 신청·소통 — 도시락 · 등원 스케줄 · 모의고사 신청 · 원장님께 문의 · 공지사항 · 전체 탭 요약.
@@ -18,6 +19,7 @@ export const parentServicePaths = {
   inquiries: (studentId: string) => `${BASE}/inquiries${q(studentId)}`,
   notices: (studentId: string) => `${BASE}/notices${q(studentId)}`,
   vocabDeferrals: (studentId: string) => `${BASE}/vocab/deferrals${q(studentId)}`,
+  requests: (studentId: string) => `${BASE}/requests${q(studentId)}`,
 };
 
 // ─── 전체 탭 요약 ───────────────────────────────────────────────────
@@ -32,6 +34,8 @@ export type ParentServicesSummary = {
   inquiries: { waitingCount: number };
   /** 수강료 상태 (구버전 서버는 필드가 없다) */
   tuition?: ParentTuitionSummary;
+  /** 주차 등록 메뉴 노출 (주차장 계정이 설정된 시설만, 구버전 서버는 필드가 없다) */
+  parking?: boolean;
 };
 
 // ─── 도시락 ─────────────────────────────────────────────────────────
@@ -221,3 +225,33 @@ export type ParentNoticesResponse = {
 export function requestParentVocabDeferral(studentId: string, input: VocabDeferralInput) {
   return mutateMobileApi<VocabDeferral>(parentServicePaths.vocabDeferrals(studentId), 'POST', input);
 }
+// ─── 쪽잠·네트워크 신청 기록 ─────────────────────────────────────────
+// 서버: src/lib/mobile-parent-requests.ts — 학생 메모·사유는 오고, 처리한 직원은 내려오지 않는다.
+
+export type ParentRequestsResponse = {
+  /** 조회 기간 (최근 N일) */
+  days: number;
+  naps: {
+    id: string;
+    /** "YYYY-MM-DD" */
+    date: string;
+    /** "HH:MM" */
+    startTime: string;
+    durationMin: number;
+    /** 학생이 적은 메모 */
+    note: string | null;
+    status: RequestStatus;
+    decidedAt: string | null;
+  }[];
+  network: {
+    id: string;
+    kind: NetworkRequestKind;
+    target: string | null;
+    startAt: string;
+    endAt: string;
+    /** 학생이 적은 사유 */
+    reason: string;
+    status: RequestStatus;
+    decidedAt: string | null;
+  }[];
+};

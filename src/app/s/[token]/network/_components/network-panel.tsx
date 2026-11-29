@@ -179,6 +179,7 @@ export function NetworkPanel({
               placeholder="예: 인강 수강을 위해 필요해요"
             />
           </TextField>
+          <p className="t3-regular text-fg-neutral-subtle">신청 내용과 사유는 학부모님 앱에도 보여요.</p>
         </div>
       </Section>
 

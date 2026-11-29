@@ -53,6 +53,12 @@ export function fmtRange(startIso: string, endIso: string): string {
   return `${s.m}월 ${s.day}일 ${s.hm} ~ ${e.hm}`;
 }
 
+/** ISO → KST "9월 24일 14:05" */
+export function fmtDateTime(iso: string): string {
+  const t = kstParts(iso);
+  return `${t.m}월 ${t.day}일 ${t.hm}`;
+}
+
 /** 1,250점 */
 export function fmtPoints(points: number): string {
   return `${points.toLocaleString('ko-KR')}점`;
