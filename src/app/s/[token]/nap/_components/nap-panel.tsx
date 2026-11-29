@@ -136,6 +136,7 @@ export function NapPanel({
                 aria-label="쪽잠 시간"
               />
             </Fieldset.Root>
+            <p className="t3-regular text-fg-neutral-subtle">신청 기록은 학부모님 앱에도 보여요.</p>
           </div>
         </Section>
       )}

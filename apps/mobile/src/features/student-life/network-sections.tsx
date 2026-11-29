@@ -37,7 +37,7 @@ export const MAX_REASON = 500;
 /** 날짜는 오늘부터 이 기간 안에서 고른다 */
 const DATE_RANGE_DAYS = 60;
 
-const KIND_ICON: Record<NetworkRequestKind, LucideIcon> = {
+export const KIND_ICON: Record<NetworkRequestKind, LucideIcon> = {
   WIFI_UNBLOCK: Wifi,
   DOMAIN_ALLOW: Globe,
   APP_UNBLOCK: Smartphone,
@@ -159,6 +159,9 @@ export function NetworkForm({
           minHeight={120}
           editable={!disabled}
         />
+        <Text variant="t3-regular" color="neutralSubtle">
+          신청 기록은 학부모님 앱에도 보여요.
+        </Text>
       </View>
     </Section>
   );

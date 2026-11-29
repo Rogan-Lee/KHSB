@@ -118,6 +118,9 @@ export function NapForm({
             disabled={disabled}
           />
         </Field>
+        <Text variant="t3-regular" color="neutralSubtle">
+          신청 기록은 학부모님 앱에도 보여요.
+        </Text>
       </View>
     </Section>
   );
