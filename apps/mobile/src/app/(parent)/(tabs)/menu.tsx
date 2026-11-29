@@ -8,6 +8,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquareText,
+  Moon,
   Receipt,
   ShieldCheck,
   UserPlus,
@@ -60,6 +61,7 @@ const ROUTES = {
   exams: '/(parent)/exams' as Href,
   inquiries: '/(parent)/inquiries' as Href,
   notices: '/(parent)/notices' as Href,
+  requests: '/(parent)/requests' as Href,
   linkChild: '/(parent)/link-child' as Href,
   notifications: '/notifications' as Href,
   account: '/account' as Href,
@@ -133,6 +135,13 @@ export default function ParentMenuScreen() {
           승인 필요
         </Badge>
       ) : undefined,
+    },
+    {
+      href: ROUTES.requests,
+      label: '쪽잠·네트워크 신청 기록',
+      description: '자녀가 신청한 내역과 승인 결과',
+      icon: Moon,
+      tone: 'info',
     },
     {
       href: ROUTES.exams,
