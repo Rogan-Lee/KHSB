@@ -23,6 +23,7 @@ import {
 import { useOptionalQuery, useStaffCaps } from '@/features/staff-home/hooks';
 import { ROLE_LABEL, STAFF_DEST, canOpen, type StaffDest } from '@/features/staff-home/links';
 import { STAFF_API, type StaffOperationsResponse } from '@/lib/api/staff-home';
+import { NON_PROD_SERVER } from '@/lib/auth-client';
 import { useStaffBadges } from '@/lib/badges';
 import { useResponsive } from '@/lib/responsive';
 import { useSession } from '@/lib/session';
@@ -221,6 +222,7 @@ export default function StaffMenuScreen() {
         {version ? (
           <Text variant="t2-regular" color="placeholder" align="center" style={{ paddingTop: space.x3 }}>
             강한선배 {version}
+            {NON_PROD_SERVER ? `\n${NON_PROD_SERVER}` : null}
           </Text>
         ) : null}
       </Stack>

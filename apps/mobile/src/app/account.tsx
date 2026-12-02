@@ -24,7 +24,7 @@ import {
   useResponsive,
 } from '@/design';
 import { accountRoleLabel, accountRoleTone } from '@/lib/api/auth';
-import { authClient } from '@/lib/auth-client';
+import { authClient, NON_PROD_SERVER } from '@/lib/auth-client';
 import { useSession } from '@/lib/session';
 import {
   PRIVACY_URL,
@@ -228,6 +228,7 @@ export default function AccountScreen() {
           {version != null && (
             <Text variant="t3-regular" color="neutralSubtle" align="center" style={{ marginTop: space.x2 }}>
               강한선배 {version}
+              {NON_PROD_SERVER ? `\n${NON_PROD_SERVER}` : null}
             </Text>
           )}
         </Stack>

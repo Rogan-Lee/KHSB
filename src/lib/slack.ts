@@ -7,7 +7,8 @@
  *   await notifySlack({ blocks: [...] }); // Block Kit 형식
  */
 
-const WEBHOOK_URL = process.env.SLACK_WEBHOOK_URL;
+// 미리보기·스테이징 배포는 운영 채널에 알리지 않는다 (Vercel 의 이 변수가 전 환경 공용이라 여기서 막는다)
+const WEBHOOK_URL = process.env.VERCEL_ENV === "preview" ? undefined : process.env.SLACK_WEBHOOK_URL;
 
 interface SlackBlock {
   type: string;

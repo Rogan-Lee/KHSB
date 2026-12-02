@@ -70,5 +70,8 @@ Expo 프로젝트 연결, Apple 자격 증명, 실기기 푸시 검증 절차는
 2. Apple Developer 로그인 후 배포 인증서와 APNs 키 연결
 3. TestFlight 내부 테스트와 스토어 메타데이터 준비
 
+EAS 빌드의 서버 주소는 `eas.json` 프로필이 정합니다: `production` 은 운영, `preview`·`development` 는
+스테이징(운영 DB 와 분리). 운영이 아닌 서버를 보는 빌드는 계정 화면의 버전 아래에 서버 주소가 보입니다.
+
 `EXPO_PUBLIC_API_URL`에는 API 서버 주소만 설정합니다. 토큰과 개인정보는 소스 코드나
 `EXPO_PUBLIC_*` 환경변수에 넣지 않습니다.

@@ -54,6 +54,19 @@ landing/              # 강한선배 정적 랜딩 (www.kanghanseonbae.com)
 - 에러 메시지: `"학생을 찾을 수 없습니다"` 패턴
 - 코드 주석/변수명은 영어 가능
 
+## 환경 (운영 · 스테이징 · 로컬)
+
+| | 웹·API | DB | 앱 빌드 프로필 |
+|---|---|---|---|
+| 운영 | `khsb.vercel.app` (main) | Supabase 운영 | `production` (스토어·TestFlight) |
+| 스테이징 | `khsb-git-staging-rogan-lees-projects.vercel.app` (`staging` 브랜치, Vercel Preview) | Supabase 개발 (`DATABASE_URL_DEV`) | `preview` · `development` |
+| 로컬 | `next dev` | Docker `khsb-dev-pg` | `expo start` (localhost) |
+
+- 시험은 스테이징·로컬에서만. 운영에 시험용 학생·계정·글을 만들지 않는다 (예외: 스토어 심사용 `review-demo-` 계정)
+- 스테이징에 올리기: `git push origin HEAD:staging --force` — 스키마가 바뀌었으면 먼저 `npm run db:push`
+- 스테이징(Vercel Preview)은 Slack·문자·결제·주차 연동이 꺼져 있고 크론도 돌지 않는다 (크론은 `CRON_SECRET` 으로 직접 호출)
+- 개발 DB 는 무료 플랜이라 1주일 안 쓰면 멈춘다 → Supabase 대시보드에서 Restore
+
 ## Git Workflow
 
 - `tmp-main`: 고객사 개발 브랜치 (주로 여기서 작업)
