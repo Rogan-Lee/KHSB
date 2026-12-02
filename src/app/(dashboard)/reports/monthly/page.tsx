@@ -9,6 +9,7 @@ import { MonthlyAwardsManager } from "@/components/reports/monthly-awards-manage
 import { MonthlyNoticeEditor } from "@/components/reports/monthly-notice-editor";
 import { isStaff } from "@/lib/roles";
 import { requireDashboardSession } from "../../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function MonthlyReportsPage({
   searchParams,
@@ -25,7 +26,7 @@ export default async function MonthlyReportsPage({
 
   const [students, reports, admissionInfo, awards, operationsNotice, recommendation] = await Promise.all([
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true },
       orderBy: [{ grade: "asc" }, { name: "asc" }],
     }),

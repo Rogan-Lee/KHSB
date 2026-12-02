@@ -18,6 +18,7 @@ import { authUserIdsForAppUsers, sendMobilePush, sendToStaff } from "@/lib/mobil
 import { sanitizePortalAttachments, type PortalAttachment } from "@/lib/portal-attachments";
 import { prisma } from "@/lib/prisma";
 import { ROLE_DISPLAY } from "@/lib/roles";
+import { demoWall } from "@/lib/student-filters";
 import { getBlockedKeys } from "@/lib/safety";
 
 const MAX_CONTENT_LEN = 4000;
@@ -374,7 +375,7 @@ export async function postFamilySystemMessage(studentId: string, content: string
 /** 운영진 목록 — 재원생 전체(방이 아직 없는 학생 포함). 미확인 → 최근 대화 → 이름 순 */
 export async function listFamilyChatsForStaff(staffId: string) {
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", ...demoWall(staffId) },
     orderBy: { name: "asc" },
     select: {
       id: true,

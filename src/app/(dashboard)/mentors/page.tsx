@@ -7,6 +7,7 @@ import { MentorManager } from "@/components/mentors/mentor-manager";
 import type { StaffMagicLinkRow } from "@/components/admin/staff-magic-link-panel";
 import type { PayrollContract } from "@/generated/prisma";
 import { isFullAccess, STAFF_ROLES } from "@/lib/roles";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function MentorsPage() {
   const session = await auth();
@@ -15,7 +16,7 @@ export default async function MentorsPage() {
   const [mentors, schedules, links] = await Promise.all([
     prisma.user.findMany({
       // 직원 관리 노출 대상: STAFF_ROLES + 온라인 전용(CONSULTANT, MANAGER_MENTOR)
-      where: { role: { in: [...STAFF_ROLES, "CONSULTANT", "MANAGER_MENTOR"] } },
+      where: { ...NOT_DEMO, role: { in: [...STAFF_ROLES, "CONSULTANT", "MANAGER_MENTOR"] } },
       select: { id: true, name: true, email: true, role: true, phone: true, status: true, terminationNote: true, terminatedAt: true },
       // 재직(ACTIVE) 먼저, 그 안에서 이름순
       orderBy: [{ status: "asc" }, { name: "asc" }],

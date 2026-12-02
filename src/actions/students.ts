@@ -9,6 +9,7 @@ import { todayKST } from "@/lib/utils";
 import { requireAnyStaff, requireFullAccess } from "@/lib/roles";
 import { promoteGrade, type PromotionAction } from "@/lib/grade-promotion";
 import { revokeAllLinksForStudent } from "@/lib/student-auth";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const studentSchema = z.object({
   name: z.string().min(1, "이름을 입력하세요").max(50),
@@ -368,7 +369,7 @@ export async function previewGradePromotion(): Promise<GradePromotionPreviewRow[
   requireFullAccess(session.user.role);
 
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     select: { id: true, name: true, grade: true },
     orderBy: { name: "asc" },
   });
@@ -405,6 +406,7 @@ export async function getStudents() {
   requireAnyStaff(session.user.role);
 
   return prisma.student.findMany({
+    where: NOT_DEMO,
     include: { mentor: { select: { id: true, name: true } } },
     orderBy: [{ status: "asc" }, { name: "asc" }],
   });

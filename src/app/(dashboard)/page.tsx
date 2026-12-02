@@ -27,6 +27,7 @@ import { EnrollmentDeltaWidget } from "@/components/dashboard/enrollment-delta-w
 import { PatrolStartWidget } from "@/components/dashboard/patrol-start-widget";
 import { AttentionWidget } from "@/components/dashboard/attention-widget";
 import { requireDashboardSession } from "./_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 /** "9월 26일 (금)" — 예정 일정 날짜 표시용 */
 function formatMonthDay(date: Date | string) {
@@ -63,7 +64,7 @@ export default async function DashboardPage() {
     activePatrolRound,
     attentionStudents,
   ] = await Promise.all([
-    prisma.student.count({ where: { status: "ACTIVE" } }),
+    prisma.student.count({ where: { ...NOT_DEMO, status: "ACTIVE" } }),
     // 아래 목록들은 화면에 쓰는 컬럼만 select (include 는 전 컬럼 — 멘토링·면담 장문까지 내려온다)
     prisma.attendanceRecord.findMany({
       where: { date: today },
@@ -118,7 +119,7 @@ export default async function DashboardPage() {
     getChecklistTemplates(),
     getMonthlyNotes(year, month),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true },
       orderBy: { name: "asc" },
     }),

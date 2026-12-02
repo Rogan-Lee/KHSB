@@ -12,6 +12,7 @@ import {
   updateMeritRecord,
 } from "@/lib/merit-demerit-core";
 import { queueParentDemeritPush } from "@/lib/mobile-push";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export async function createMeritDemerit(formData: FormData) {
   const session = await auth();
@@ -177,7 +178,7 @@ export async function getStudentPointSummary() {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     select: {
       id: true,
       name: true,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCronSecret } from "@/lib/cron-auth";
 import { prisma } from "@/lib/prisma";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
   ] = await Promise.all([
     prisma.student.groupBy({
       by: ["status"],
+      where: NOT_DEMO,
       _count: true,
     }),
     prisma.attendanceRecord.aggregate({
@@ -44,7 +46,7 @@ export async function GET(request: NextRequest) {
       _count: true,
     }),
     prisma.student.count({
-      where: { createdAt: { gte: weekAgo } },
+      where: { ...NOT_DEMO, createdAt: { gte: weekAgo } },
     }),
     prisma.parentReport.count({
       where: { createdAt: { gte: weekAgo } },

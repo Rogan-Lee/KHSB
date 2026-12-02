@@ -16,6 +16,7 @@ import {
   submitExamApplicationForStudent,
 } from "@/lib/exam-application-core";
 import { updateExamApplicationStatus } from "@/lib/request-decisions";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 // ─────────────────────────── 학생/학부모 (매직링크 토큰 인증) ───────────────────────────
 
@@ -62,7 +63,7 @@ async function verifiedStudents(phone: string) {
   // 저장 형식(하이픈 유무)이 제각각이라 DB where 대신 JS 매칭. 단일 시설 규모(수백 명)라 부담 없음.
   // ponytail: 전 학생 스캔. 학생 수가 수천 이상이면 정규화 컬럼+인덱스로 전환.
   const all = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     select: { id: true, name: true, grade: true, phone: true, parentPhone: true },
   });
   return all.filter((s) => phonesMatch(s.phone, phone) || phonesMatch(s.parentPhone, phone));

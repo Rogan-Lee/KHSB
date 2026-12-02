@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { requireStaff } from "@/lib/roles";
 import { revalidatePath } from "next/cache";
 import { VocabEnrollReason } from "@/generated/prisma";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 // ── 대상자 등록 ──
 export async function enrollVocabTest(studentId: string, reason: VocabEnrollReason) {
@@ -113,6 +114,7 @@ export async function getVocabAutoRecommendations() {
   // 고3 학생 중 영어 모의고사 최근 등급 3 이상인 학생
   const students = await prisma.student.findMany({
     where: {
+      ...NOT_DEMO,
       status: "ACTIVE",
       grade: { contains: "3" }, // 고3, 3학년 등
       examScores: {

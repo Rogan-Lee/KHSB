@@ -8,6 +8,7 @@ import type {
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
 import { onDutyStaffIds } from "@/lib/staff-on-duty";
+import { isDemoId } from "@/lib/student-filters";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
@@ -354,7 +355,9 @@ export function queueStaffAlert(input: {
       : input.studentId
         ? await assignedStaffAuthUserIds(input.studentId)
         : await supervisorAuthUserIds();
-    const onDuty = input.onDuty ? await authUserIdsForAppUsers(await onDutyStaffIds()) : [];
+    // 데모 학생의 신청은 근무 중인 실제 직원에게 보내지 않는다
+    const toOnDuty = input.onDuty && !(input.studentId && isDemoId(input.studentId));
+    const onDuty = toOnDuty ? await authUserIdsForAppUsers(await onDutyStaffIds()) : [];
     return sendToStaff([...new Set([...primary, ...onDuty])], {
       body: input.body.slice(0, 150),
       category: "SYSTEM",
@@ -383,6 +386,8 @@ export async function sendToStaff(
 ) {
   const first = await safelySend({ ...message, authUserIds });
   if (first.sent > 0) return first;
+  // 데모 담당자(심사 계정)에게만 가던 건 = 데모 학생의 건 → 실제 원장급에게 대신 보내지 않는다
+  if (authUserIds.length > 0 && authUserIds.every(isDemoId)) return first;
   const tried = new Set(authUserIds);
   const fallback = (await supervisorAuthUserIds()).filter((id) => !tried.has(id));
   return fallback.length > 0 ? safelySend({ ...message, authUserIds: fallback }) : first;

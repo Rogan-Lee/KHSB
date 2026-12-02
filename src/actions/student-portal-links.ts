@@ -10,6 +10,7 @@ import {
   DEFAULT_MAGIC_LINK_VALID_DAYS,
 } from "@/lib/student-auth";
 import { clampPortalLinkDays, issuePortalLinkForStudent } from "@/lib/student-portal-link-core";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 /**
  * 전체 ACTIVE 재원생의 학생 포털(`/s/[token]`) 매직링크 현황.
@@ -20,7 +21,7 @@ export async function listStudentPortalLinks() {
   requireStaff(session?.user?.role);
 
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     orderBy: [{ grade: "asc" }, { name: "asc" }],
     select: {
       id: true,
@@ -86,6 +87,7 @@ export async function issuePortalLinksForAllActive(params?: { daysValid?: number
 
   const students = await prisma.student.findMany({
     where: {
+      ...NOT_DEMO,
       status: "ACTIVE",
       magicLinks: { none: { revokedAt: null, expiresAt: { gt: new Date() } } },
     },

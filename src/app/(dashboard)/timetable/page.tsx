@@ -4,12 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/backoffice/ui";
 import { TimetablePageClient } from "./timetable-client";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function TimetablePage() {
   await requireDashboardSession();
   const [students, mentors] = await Promise.all([
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true, school: true, mentorId: true },
       orderBy: { name: "asc" },
     }),

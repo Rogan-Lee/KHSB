@@ -4,6 +4,7 @@ import { isStaff, isFullAccess } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { currentYearMonthKST } from "@/lib/online/month";
 import { LunchAdmin } from "./_components/lunch-admin";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,7 @@ export default async function LunchAdminPage({
       },
     }),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       orderBy: { name: "asc" },
       select: {
         id: true,

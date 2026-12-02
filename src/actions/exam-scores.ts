@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { requireAnyStaff } from "@/lib/roles";
 import { revalidatePath } from "next/cache";
 import { ExamType } from "@/generated/prisma";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export async function getExamScores(studentId: string) {
   const session = await auth();
@@ -144,7 +145,7 @@ export async function bulkImportExamScores(rows: ExamScoreCSVRow[]): Promise<{
   }
 
   // Load all students once
-  const students = await prisma.student.findMany({ select: { id: true, name: true } });
+  const students = await prisma.student.findMany({ where: NOT_DEMO, select: { id: true, name: true } });
   const studentMap = new Map(students.map((s) => [s.name.trim(), s.id]));
 
   const EXAM_TYPE_MAP: Record<string, ExamType> = {
