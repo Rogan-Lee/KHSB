@@ -4,6 +4,7 @@ import { AuthInvitationManager } from "@/components/auth/auth-invitation-manager
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireFullAccess } from "@/lib/roles";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function AuthAdminPage() {
   const session = await auth();
@@ -29,6 +30,7 @@ export default async function AuthAdminPage() {
       }),
       prisma.student.findMany({
         where: {
+          ...NOT_DEMO,
           status: "ACTIVE",
           authIdentity: null,
         },
@@ -42,7 +44,7 @@ export default async function AuthAdminPage() {
       }),
       // 학부모 초대 대상: 학생 본인 계정 유무와 무관하게 전체 활성 학생
       prisma.student.findMany({
-        where: { status: "ACTIVE" },
+        where: { ...NOT_DEMO, status: "ACTIVE" },
         orderBy: { name: "asc" },
         select: {
           grade: true,

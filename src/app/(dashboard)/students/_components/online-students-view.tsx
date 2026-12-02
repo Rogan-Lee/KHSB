@@ -10,6 +10,7 @@ import {
   OnlineStudentsPanel,
   type OnlineStudentPanelRow,
 } from "@/components/online/online-students-panel";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 /** 온라인 학생 담당자 고르기 목록 — 원장급만 쓴다 (학생 추가·담당 변경) */
 export async function onlineAssigneeOptions() {
@@ -23,7 +24,7 @@ export async function onlineAssigneeOptions() {
     }),
     prisma.user.findMany({
       // 컨설턴트 picker — 퇴사자 제외. CONSULTANT + SUPER_ADMIN(테스트용)
-      where: { status: "ACTIVE", role: { in: ["CONSULTANT", "SUPER_ADMIN"] } },
+      where: { ...NOT_DEMO, status: "ACTIVE", role: { in: ["CONSULTANT", "SUPER_ADMIN"] } },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
@@ -93,7 +94,7 @@ export async function OnlineStudentsView({ role, typeTabs }: { role?: string | n
     }),
     canManage
       ? prisma.student.findMany({
-          where: { isOnlineManaged: false, status: "ACTIVE" },
+          where: { ...NOT_DEMO, isOnlineManaged: false, status: "ACTIVE" },
           orderBy: [{ grade: "asc" }, { name: "asc" }],
           select: { id: true, name: true, grade: true },
         })

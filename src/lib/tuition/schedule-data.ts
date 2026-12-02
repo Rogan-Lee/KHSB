@@ -6,6 +6,7 @@ import { isOverdue, kstDateOf } from "@/lib/tuition/calc";
 import { planOf } from "@/lib/tuition/pricing";
 import { planStudentSchedule, type ScheduleEntry } from "@/lib/tuition/schedule";
 import type { TuitionSettingValues } from "@/lib/tuition/settings";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export type ScheduleStudent = {
   id: string;
@@ -43,7 +44,7 @@ export async function loadTuitionSchedule(today: Date, setting: TuitionSettingVa
   const [students, latestPaid, open] = await Promise.all([
     prisma.student.findMany({
       // 재원 중인 학생 전부 (오프라인·온라인 관리 구분 없이)
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       orderBy: { name: "asc" },
       select: {
         id: true,
@@ -63,7 +64,7 @@ export async function loadTuitionSchedule(today: Date, setting: TuitionSettingVa
       where: {
         status: { in: ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"] },
         coverageEnd: { not: null },
-        student: { status: "ACTIVE" },
+        student: { ...NOT_DEMO, status: "ACTIVE" },
       },
       orderBy: [{ studentId: "asc" }, { coverageEnd: "desc" }],
       distinct: ["studentId"],
@@ -71,7 +72,7 @@ export async function loadTuitionSchedule(today: Date, setting: TuitionSettingVa
     }),
     // 아직 받지 못한 청구서 — 다음 청구는 그 뒤부터, 기한이 지났으면 독촉이 먼저
     prisma.tuitionInvoice.findMany({
-      where: { status: "REQUESTED", student: { status: "ACTIVE" } },
+      where: { status: "REQUESTED", student: { ...NOT_DEMO, status: "ACTIVE" } },
       select: { studentId: true, status: true, periodEnd: true, dueDate: true },
     }),
   ]);

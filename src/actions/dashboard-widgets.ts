@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireStaff, requireFullAccess } from "@/lib/roles";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 // ── (a) 전체 과제 현황 ────────────────────────────────────────────────
 
@@ -76,8 +77,8 @@ async function effectiveCounts(year: number, month: number) {
   const monthEnd = new Date(year, month, 1);
 
   const [autoNew, autoLeft, adj] = await Promise.all([
-    prisma.student.count({ where: { startDate: { gte: monthStart, lt: monthEnd } } }),
-    prisma.student.count({ where: { endDate: { gte: monthStart, lt: monthEnd } } }),
+    prisma.student.count({ where: { ...NOT_DEMO, startDate: { gte: monthStart, lt: monthEnd } } }),
+    prisma.student.count({ where: { ...NOT_DEMO, endDate: { gte: monthStart, lt: monthEnd } } }),
     prisma.enrollmentAdjustment.findUnique({ where: { year_month: { year, month } } }),
   ]);
 
@@ -105,7 +106,7 @@ export async function getEnrollmentDelta(year: number, month: number): Promise<E
   const prevYear = month === 1 ? year - 1 : year;
 
   const [currentTotal, cur, prev] = await Promise.all([
-    prisma.student.count({ where: { status: "ACTIVE" } }),
+    prisma.student.count({ where: { ...NOT_DEMO, status: "ACTIVE" } }),
     effectiveCounts(year, month),
     effectiveCounts(prevYear, prevMonth),
   ]);
@@ -179,21 +180,21 @@ export async function getSchoolStats(year: number, month: number): Promise<Schoo
   // 학교별 현재 재원
   const totalGroups = await prisma.student.groupBy({
     by: ["school"],
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     _count: { _all: true },
   });
 
   // 학교별 신규 (해당 월 startDate)
   const newGroups = await prisma.student.groupBy({
     by: ["school"],
-    where: { startDate: { gte: monthStart, lt: monthEnd } },
+    where: { ...NOT_DEMO, startDate: { gte: monthStart, lt: monthEnd } },
     _count: { _all: true },
   });
 
   // 학교별 이탈 (해당 월 endDate)
   const leftGroups = await prisma.student.groupBy({
     by: ["school"],
-    where: { endDate: { gte: monthStart, lt: monthEnd } },
+    where: { ...NOT_DEMO, endDate: { gte: monthStart, lt: monthEnd } },
     _count: { _all: true },
   });
 

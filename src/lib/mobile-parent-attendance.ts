@@ -9,6 +9,7 @@ import type {
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
 import { dayStudyMinutes } from "@/lib/study-time";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 type ParentChildInfo = { id: string; name: string; grade: string; seat: string | null };
 
@@ -592,7 +593,7 @@ export async function getParentStudyStats(
 
   // 같은 학년 평균 — 이 기간에 한 번이라도 등원한 학생만, 인원이 적으면 숨김
   const cohort = await prisma.student.findMany({
-    where: { status: "ACTIVE", grade: child.grade },
+    where: { ...NOT_DEMO, status: "ACTIVE", grade: child.grade },
     select: { id: true },
   });
   let gradeAverage: { totalMinutes: number; dailyMinutes: number; cohortSize: number } | null = null;

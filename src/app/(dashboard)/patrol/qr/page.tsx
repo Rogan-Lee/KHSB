@@ -5,6 +5,7 @@ import { isStaff } from "@/lib/roles";
 import { PageHeader } from "@/components/backoffice/ui";
 import { PatrolQrSheet } from "./_components/patrol-qr-sheet";
 import { compareSeat } from "@/lib/patrol";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export const revalidate = 60;
 
@@ -14,7 +15,7 @@ export default async function PatrolQrPage() {
 
   const students = (
     await prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true, seat: true },
     })
   ).sort(compareSeat);

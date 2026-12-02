@@ -5,6 +5,7 @@ vi.mock("@/lib/utils", () => ({ todayKST: () => new Date("2026-10-10T00:00:00.00
 
 import { prisma } from "@/lib/prisma";
 import { getTuitionExport, toCsv } from "@/lib/tuition/export";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const day = (key: string) => new Date(`${key}T00:00:00.000Z`);
 
@@ -63,6 +64,7 @@ describe("getTuitionExport", () => {
 
     const args = vi.mocked(prisma.tuitionInvoice.findMany).mock.calls[0][0];
     expect(args?.where).toEqual({
+      student: NOT_DEMO, // 데모 학생 청구서는 내려받는 수납 내역에 넣지 않는다
       OR: [
         { dueDate: { gte: day("2026-10-01"), lte: day("2026-10-31") } },
         { status: "REQUESTED", dueDate: { lt: day("2026-10-01") } },

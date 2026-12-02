@@ -14,6 +14,7 @@ import Link from "next/link";
 import { resolveDateRange, toIsoDate } from "@/lib/date-range";
 import { todayKST } from "@/lib/utils";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function HandoverPage({
   searchParams,
@@ -55,7 +56,7 @@ export default async function HandoverPage({
     getRoutineCompletions(todayIso),
     getMonthlyNotes(year, month),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true },
       orderBy: { name: "asc" },
     }),

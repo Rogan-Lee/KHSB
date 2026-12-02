@@ -6,6 +6,7 @@ import { createOpaqueToken } from "@/lib/auth-tokens";
 import { latestIdsPerGroup } from "@/lib/db/latest-per-group";
 import { prisma } from "@/lib/prisma";
 import { reportExpiresAt } from "@/lib/token-auth";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export class ParentReportCoreError extends Error {}
 
@@ -49,7 +50,7 @@ export async function createParentReportRecord(params: {
  */
 export async function listStudentsForReportDispatch() {
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     select: { id: true, name: true, grade: true, school: true },
     orderBy: [{ grade: "asc" }, { name: "asc" }],
   });

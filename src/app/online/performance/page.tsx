@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getUser } from "@/lib/auth";
 import { isAnyStaff, isFullAccess } from "@/lib/roles";
-import { assignedToMeWhere } from "@/lib/student-filters";
+import { assignedToMeWhere, NOT_DEMO } from "@/lib/student-filters";
 import {
   PerformancePanel,
   type PerfPanelStudentRow,
@@ -21,7 +21,7 @@ export default async function PerformanceOverviewPage() {
   const students = await prisma.student.findMany({
     where: {
       status: "ACTIVE",
-      ...(isFullAccess(user?.role) ? {} : assignedToMeWhere(user!.id)),
+      ...(isFullAccess(user?.role) ? NOT_DEMO : assignedToMeWhere(user!.id)),
     },
     orderBy: [{ grade: "asc" }, { name: "asc" }],
     select: {

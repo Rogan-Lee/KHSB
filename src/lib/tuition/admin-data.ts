@@ -62,6 +62,7 @@ import {
 } from "@/lib/tuition/core";
 import { maskCashReceiptIdentifier, PAYMENT_METHOD_LABEL } from "@/lib/tuition/format";
 import { todayKST } from "@/lib/utils";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 /** 처리 중(PENDING) 환불이 이 시간을 넘기면 "처리 필요"로 올린다 — 정산 작업(15분 주기)이 두 번 돌고도 남는 시간 */
@@ -931,6 +932,7 @@ export async function getTuitionAdminData(input: {
     isOnlinePaymentAvailable(),
     prisma.tuitionInvoice.findMany({
       where: {
+        student: NOT_DEMO,
         OR: [
           // 조회한 달 청구서 (상태 무관)
           { dueDate: { gte: monthStart, lte: monthEnd } },
@@ -949,7 +951,7 @@ export async function getTuitionAdminData(input: {
       select: INVOICE_ROW_SELECT,
     }),
     prisma.tuitionPayment.findMany({
-      where: { status: "ONSITE_REQUESTED" },
+      where: { status: "ONSITE_REQUESTED", invoice: { student: NOT_DEMO } },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -972,6 +974,7 @@ export async function getTuitionAdminData(input: {
     }),
     prisma.tuitionRefund.findMany({
       where: {
+        invoice: { student: NOT_DEMO },
         OR: [
           { createdAt: { gte: monthStartAt, lt: nextMonthStartAt } },
           { status: { in: ["PENDING", "FAILED"] } },
@@ -1011,6 +1014,7 @@ export async function getTuitionAdminData(input: {
     // 현금·계좌이체 수납 — 조회한 달 수납분 + 달과 상관없이 현금영수증 처리가 남았을 수 있는 건
     prisma.tuitionPayment.findMany({
       where: {
+        invoice: { student: NOT_DEMO },
         status: "DONE",
         isDuplicate: false,
         method: { in: ["CASH", "TRANSFER"] },
@@ -1154,12 +1158,12 @@ export async function getTuitionAdminData(input: {
   const [scheduleStudents, receivedAggregate, historyRecords, eventRecords] = await Promise.all([
     loadTuitionSchedule(today, setting),
     prisma.tuitionInvoice.aggregate({
-      where: { paidAt: { gte: monthStartAt, lt: nextMonthStartAt } },
+      where: { student: NOT_DEMO, paidAt: { gte: monthStartAt, lt: nextMonthStartAt } },
       _sum: { paidAmount: true },
     }),
     // 한눈에 보기 — 최근 몇 달 청구서 (금액·상태·납부 시각만)
     prisma.tuitionInvoice.findMany({
-      where: { dueDate: { gte: addMonthsClamped(monthStart, 1 - DASHBOARD_MONTHS), lte: monthEnd } },
+      where: { student: NOT_DEMO, dueDate: { gte: addMonthsClamped(monthStart, 1 - DASHBOARD_MONTHS), lte: monthEnd } },
       select: { dueDate: true, amount: true, status: true, paidAt: true, paidAmount: true, refundedAmount: true },
     }),
     prisma.tuitionEvent.findMany({

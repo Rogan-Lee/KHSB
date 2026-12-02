@@ -3,6 +3,7 @@ import { getInstructionInbox } from "@/lib/student-instructions";
 import { InstructionBoard } from "@/components/instructions/instruction-board";
 import { PageHeader, StatusBadge } from "@/components/backoffice/ui";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "학생 지시" };
@@ -14,7 +15,7 @@ export default async function InstructionsPage() {
   const [inbox, students] = await Promise.all([
     getInstructionInbox(),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       orderBy: { name: "asc" },
       select: { id: true, name: true, grade: true },
     }),

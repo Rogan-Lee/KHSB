@@ -11,6 +11,7 @@ import {
   queueParentAttendancePush,
   queueParentAttendanceTransitionPush,
 } from "@/lib/mobile-push";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const recordSchema = z.object({
   studentId: z.string(),
@@ -118,7 +119,7 @@ export async function getTodayAttendance() {
   const dayOfWeek = kstNow.getUTCDay();
 
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     include: {
       attendances: {
         where: { date: today },

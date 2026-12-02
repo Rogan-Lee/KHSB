@@ -6,6 +6,7 @@ import { getKstDayContext } from "@/lib/mobile-data";
 import { calculatePayrollFromEntries } from "@/lib/payroll";
 import { closePatrolRound } from "@/lib/patrol-round";
 import { prisma } from "@/lib/prisma";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const clockSchema = z.object({
   action: z.enum(["CLOCK_IN", "CLOCK_OUT"]),
@@ -444,7 +445,7 @@ export async function getMobilePatrolData(userName: string) {
       },
     }),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       orderBy: [{ seat: "asc" }, { name: "asc" }],
       select: { grade: true, id: true, name: true, seat: true },
     }),
