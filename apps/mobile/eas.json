@@ -6,14 +6,14 @@
   },
   "build": {
     "base": {
-      "credentialsSource": "remote",
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://khsb.vercel.app"
-      }
+      "credentialsSource": "remote"
     },
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://khsb-git-staging-rogan-lees-projects.vercel.app"
+      },
       "environment": "development",
       "extends": "base"
     },
@@ -28,11 +28,17 @@
         "buildType": "apk"
       },
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://khsb-git-staging-rogan-lees-projects.vercel.app"
+      },
       "environment": "preview",
       "extends": "base"
     },
     "production": {
       "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://khsb.vercel.app"
+      },
       "environment": "production",
       "extends": "base"
     }
