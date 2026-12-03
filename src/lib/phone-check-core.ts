@@ -7,7 +7,7 @@ import { periodsFor } from "@/lib/class-periods";
 import { compareSeat } from "@/lib/patrol";
 import { phoneCheckReference, phoneSlotState, type PhoneSlotState } from "@/lib/phone-locker";
 import { prisma } from "@/lib/prisma";
-import { offlineStudentWhere } from "@/lib/student-filters";
+import { NOT_DEMO, offlineStudentWhere } from "@/lib/student-filters";
 
 export type PhoneCheckRow = {
   studentId: string;
@@ -74,7 +74,7 @@ export async function loadPhoneCheckBoard(
 
   const [students, attendance, outings, records] = await Promise.all([
     prisma.student.findMany({
-      where: opts.offlineOnly ? offlineStudentWhere({ status: "ACTIVE" }) : { status: "ACTIVE" },
+      where: opts.offlineOnly ? offlineStudentWhere({ status: "ACTIVE" }) : { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, seat: true, grade: true },
     }),
     prisma.attendanceRecord.findMany({

@@ -14,6 +14,7 @@ import {
   STAFF_DM_MAX_LEN,
   type StaffDmActor,
 } from "@/lib/staff-dm";
+import { demoWall } from "@/lib/student-filters";
 
 function roleLabel(role: string | null | undefined) {
   return (role && ROLE_DISPLAY[role]) || "직원";
@@ -35,7 +36,7 @@ export async function getMobileStaffDmInbox(meId: string) {
     listStaffThreads(meId),
     getBlockedKeys({ type: "STAFF", id: meId }),
     prisma.user.findMany({
-      where: { status: "ACTIVE", role: { not: "STUDENT" }, id: { not: meId } },
+      where: { ...demoWall(meId), status: "ACTIVE", role: { not: "STUDENT" }, id: { not: meId } },
       select: { id: true, name: true, role: true },
       orderBy: { name: "asc" },
     }),

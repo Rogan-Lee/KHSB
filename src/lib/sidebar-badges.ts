@@ -1,6 +1,7 @@
 import { staffUnreadFamilyChatStats } from "@/lib/family-chat";
 import { prisma } from "@/lib/prisma";
 import { isFullAccess, isStaff } from "@/lib/roles";
+import { demoWall, NOT_DEMO } from "@/lib/student-filters";
 import { pendingParentRequestStats } from "@/lib/student-instructions";
 import { todayKST } from "@/lib/utils";
 import { pendingVocabDeferralStats } from "@/lib/vocab-plan-core";
@@ -66,7 +67,7 @@ export async function markSurveySeen(studentId: string) {
 async function unseenSurveyStats(): Promise<Stat> {
   const [surveys, seen] = await Promise.all([
     prisma.onboardingSurvey.findMany({
-      where: { submittedAt: { gt: BADGE_SINCE }, student: { status: "ACTIVE" } },
+      where: { submittedAt: { gt: BADGE_SINCE }, student: { ...NOT_DEMO, status: "ACTIVE" } },
       select: { studentId: true, submittedAt: true },
     }),
     prisma.appSetting.findMany({ where: { key: { startsWith: SURVEY_SEEN_PREFIX } }, select: { key: true } }),
@@ -89,6 +90,7 @@ export async function getSidebarBadges(
 ): Promise<Record<string, number>> {
   const staff = isStaff(role);
   const full = isFullAccess(role);
+  const wall = demoWall(userId); // 실제 운영진에게는 데모 학생 건을 세지 않고, 데모 직원에게는 데모 건만
   const now = new Date();
   const today = todayKST();
   const agg = async (
@@ -111,7 +113,7 @@ export async function getSidebarBadges(
       "/suggestions",
       agg(
         prisma.studentSuggestion.aggregate({
-          where: { status: "RECEIVED", deletedAt: null, hiddenAt: null, student: { status: "ACTIVE" } },
+          where: { status: "RECEIVED", deletedAt: null, hiddenAt: null, student: { ...wall, status: "ACTIVE" } },
           _count: { _all: true },
           _max: { createdAt: true },
         }),
@@ -122,7 +124,7 @@ export async function getSidebarBadges(
       "/questions",
       agg(
         prisma.studentQuestion.aggregate({
-          where: { staffReadAt: null, status: { not: "ARCHIVED" }, student: { status: "ACTIVE" } },
+          where: { staffReadAt: null, status: { not: "ARCHIVED" }, student: { ...wall, status: "ACTIVE" } },
           _count: { _all: true },
           _max: { lastMessageAt: true },
         }),
@@ -133,7 +135,7 @@ export async function getSidebarBadges(
       "/online/inbox",
       prisma.portalChat
         .findMany({
-          where: { staffId: userId, lastMessageAt: { not: null }, student: { status: "ACTIVE" } },
+          where: { staffId: userId, lastMessageAt: { not: null }, student: { ...wall, status: "ACTIVE" } },
           select: { lastMessageAt: true, staffReadAt: true },
         })
         .then((rows) => {
@@ -164,7 +166,7 @@ export async function getSidebarBadges(
       "/exams",
       agg(
         prisma.examApplication.aggregate({
-          where: { status: "PENDING", student: { status: "ACTIVE" }, session: { examDate: { gte: today } } },
+          where: { status: "PENDING", student: { ...wall, status: "ACTIVE" }, session: { examDate: { gte: today } } },
           _count: { _all: true },
           _max: { updatedAt: true },
         }),
@@ -176,14 +178,14 @@ export async function getSidebarBadges(
       Promise.all([
         agg(
           prisma.lunchChangeRequest.aggregate({
-            where: { reply: null, student: { status: "ACTIVE" } },
+            where: { reply: null, student: { ...wall, status: "ACTIVE" } },
             _count: { _all: true },
             _max: { createdAt: true },
           }),
         ),
         agg(
           prisma.lunchOrder.aggregate({
-            where: { paidStatus: "PENDING", depositClaimedAt: { not: null }, student: { status: "ACTIVE" } },
+            where: { paidStatus: "PENDING", depositClaimedAt: { not: null }, student: { ...wall, status: "ACTIVE" } },
             _count: { _all: true },
             _max: { depositClaimedAt: true },
           }),
@@ -240,7 +242,7 @@ export async function getSidebarBadges(
       staff
         ? agg(
             prisma.tuitionPayment.aggregate({
-              where: { status: "ONSITE_REQUESTED" },
+              where: { status: "ONSITE_REQUESTED", invoice: { student: wall } },
               _count: { _all: true },
               _max: { requestedAt: true, createdAt: true },
             }),
@@ -258,14 +260,14 @@ export async function getSidebarBadges(
         ? Promise.all([
             agg(
               prisma.napRequest.aggregate({
-                where: { status: "PENDING", date: { gte: today } },
+                where: { status: "PENDING", date: { gte: today }, student: wall },
                 _count: { _all: true },
                 _max: { createdAt: true },
               }),
             ),
             agg(
               prisma.networkRequest.aggregate({
-                where: { status: "PENDING", endAt: { gt: now } },
+                where: { status: "PENDING", endAt: { gt: now }, student: wall },
                 _count: { _all: true },
                 _max: { createdAt: true },
               }),
@@ -287,9 +289,9 @@ export async function getSidebarBadges(
     [
       "/online/performance",
       Promise.all([
-        prisma.performanceTask.count({ where: { status: "SUBMITTED", student: { status: "ACTIVE" } } }),
+        prisma.performanceTask.count({ where: { status: "SUBMITTED", student: { ...wall, status: "ACTIVE" } } }),
         prisma.taskSubmission.aggregate({
-          where: { task: { status: "SUBMITTED", student: { status: "ACTIVE" } } },
+          where: { task: { status: "SUBMITTED", student: { ...wall, status: "ACTIVE" } } },
           _max: { submittedAt: true },
         }),
       ]).then(([count, sub]) => ({ count, newest: sub._max.submittedAt })),

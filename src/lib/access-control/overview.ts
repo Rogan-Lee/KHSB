@@ -7,6 +7,7 @@ import { appliedEntryIds, computeEffective, isOverrideActive, isPaused, schedule
 import { minuteToTime } from "./input";
 import { getAccessSettings, toPause } from "./store";
 import type { AccessAction, AccessDeviceStatus, AccessScope, AccessTargetKind, PolicySet } from "./types";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 /** 장비가 이 시간 안에 확인하러 왔으면 연결된 것으로 본다 (확인 주기 30초, 기록은 1분에 한 번) */
 const AGENT_CONNECTED_MS = 3 * 60 * 1000;
@@ -157,7 +158,7 @@ export async function loadAccessOverview(canManage: boolean): Promise<AccessOver
     }),
     prisma.accessEvent.findMany({ orderBy: { createdAt: "desc" }, take: 60 }),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       orderBy: { name: "asc" },
       select: { ...STUDENT_SELECT, seat: true },
     }),

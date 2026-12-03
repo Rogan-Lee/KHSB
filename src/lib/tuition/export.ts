@@ -20,6 +20,7 @@ import {
   TAX_TYPE_LABEL,
 } from "@/lib/tuition/format";
 import { todayKST } from "@/lib/utils";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export type CsvCell = string | number | null;
 
@@ -85,6 +86,7 @@ export async function getTuitionExport(input: {
 
   const invoices = await prisma.tuitionInvoice.findMany({
     where: {
+      student: NOT_DEMO,
       OR: [
         { dueDate: { gte: monthStart, lte: monthEnd } },
         { status: "REQUESTED", dueDate: { lt: monthStart } },

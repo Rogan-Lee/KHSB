@@ -9,6 +9,7 @@ import {
   type AttendanceTimeStats,
 } from "@/lib/attendance-stats";
 import { computeStudentAnalytics, sumStayMsByStudent } from "@/lib/student-analytics";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export interface SubjectTrend {
   subject: string;
@@ -57,7 +58,7 @@ export async function getOverallAnalytics(): Promise<OverallAnalytics> {
 
   // 계산에 쓰는 필드만 — 멘토링은 개수만(장문 컬럼 제외), 재원 시간은 DB 합산 (egress 절감)
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     select: {
       id: true,
       name: true,

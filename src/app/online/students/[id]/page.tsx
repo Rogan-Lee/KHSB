@@ -9,6 +9,7 @@ import { ReassignOnlineStudentForm } from "@/components/online/reassign-online-s
 import { MagicLinkManager } from "@/components/online/magic-link-manager";
 import { DescriptionList, Section } from "@/components/backoffice/ui";
 import { StudentDetailHeader } from "./_components/student-detail-header";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function OnlineStudentDetailPage({
   params,
@@ -48,7 +49,7 @@ export default async function OnlineStudentDetailPage({
     canManage
       ? prisma.user.findMany({
           // 컨설턴트 picker — 퇴사자 제외
-          where: { status: "ACTIVE", role: { in: ["CONSULTANT", "SUPER_ADMIN"] } },
+          where: { ...NOT_DEMO, status: "ACTIVE", role: { in: ["CONSULTANT", "SUPER_ADMIN"] } },
           orderBy: { name: "asc" },
           select: { id: true, name: true },
         })

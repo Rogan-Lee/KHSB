@@ -18,6 +18,7 @@ import { getRetentionPreview, RETENTION } from "@/lib/privacy/retention";
 import { isFullAccess } from "@/lib/roles";
 import { formatDateTime } from "@/lib/utils";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -51,11 +52,11 @@ export default async function PrivacyRecordsPage({
 
   const [missing, activeCount, accessCount, access, aiCount, aiDropped, ai, retention] = await Promise.all([
     prisma.student.findMany({
-      where: { status: "ACTIVE", consents: { none: { kind: "PRIVACY_REQUIRED", agreed: true } } },
+      where: { ...NOT_DEMO, status: "ACTIVE", consents: { none: { kind: "PRIVACY_REQUIRED", agreed: true } } },
       select: { id: true, name: true, grade: true },
       orderBy: { name: "asc" },
     }),
-    prisma.student.count({ where: { status: "ACTIVE" } }),
+    prisma.student.count({ where: { ...NOT_DEMO, status: "ACTIVE" } }),
     prisma.personalDataAccessLog.count({ where: { createdAt: { gte: since } } }),
     prisma.personalDataAccessLog.findMany({ where: accessWhere, orderBy: { createdAt: "desc" }, take: TAKE }),
     prisma.aiTransferLog.count({ where: { createdAt: { gte: since } } }),

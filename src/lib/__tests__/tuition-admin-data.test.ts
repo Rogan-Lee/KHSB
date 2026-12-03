@@ -25,6 +25,7 @@ import { prisma } from "@/lib/prisma";
 import { getTuitionAdminData, getTuitionInvoiceDetail, tuitionAttentionOf } from "@/lib/tuition/admin-data";
 import { getTuitionProviderInfo, getTuitionSetting, isOnlinePaymentAvailable, refundMethodFor } from "@/lib/tuition/core";
 import { DEFAULT_TUITION_PRICING } from "@/lib/tuition/pricing";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const day = (key: string) => new Date(`${key}T00:00:00.000Z`);
 const at = (isoString: string) => new Date(isoString);
@@ -193,7 +194,7 @@ describe("getTuitionAdminData — 조회 범위", () => {
     // KST 10월 1일 0시 = UTC 9월 30일 15시
     const range = { gte: at("2026-09-30T15:00:00.000Z"), lt: at("2026-10-31T15:00:00.000Z") };
     expect(vi.mocked(prisma.tuitionRefund.findMany).mock.calls[0][0]?.where?.OR?.[0]).toEqual({ createdAt: range });
-    expect(vi.mocked(prisma.tuitionInvoice.aggregate).mock.calls[0][0].where).toEqual({ paidAt: range });
+    expect(vi.mocked(prisma.tuitionInvoice.aggregate).mock.calls[0][0].where).toEqual({ student: NOT_DEMO, paidAt: range });
   });
 
   it("형식이 틀린 달은 이번 달로 본다", async () => {
@@ -287,7 +288,7 @@ describe("getTuitionAdminData — 원장급", () => {
 
     const data = await getTuitionAdminData({ ym: "2026-10", fullAccess: true, today: TODAY, now: NOW });
 
-    expect(vi.mocked(prisma.student.findMany).mock.calls[0][0]?.where).toEqual({ status: "ACTIVE" });
+    expect(vi.mocked(prisma.student.findMany).mock.calls[0][0]?.where).toEqual({ ...NOT_DEMO, status: "ACTIVE" });
     expect(
       data.billingTargets.map((t) => [t.student.id, t.reason, t.periodStart, t.periodEnd, t.amount, t.issueOn, t.blockers]),
     ).toEqual([
@@ -579,7 +580,10 @@ describe("결제 진행 요약 · 현장 결제 신청", () => {
 
     const data = await getTuitionAdminData({ ym: "2026-10", fullAccess: false, today: TODAY, now: NOW });
 
-    expect(vi.mocked(prisma.tuitionPayment.findMany).mock.calls[0][0]?.where).toEqual({ status: "ONSITE_REQUESTED" });
+    expect(vi.mocked(prisma.tuitionPayment.findMany).mock.calls[0][0]?.where).toEqual({
+      status: "ONSITE_REQUESTED",
+      invoice: { student: NOT_DEMO },
+    });
     expect(data.onsiteRequests).toEqual([
       {
         paymentId: "pay-on",

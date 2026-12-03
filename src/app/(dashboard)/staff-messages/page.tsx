@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/backoffice/ui";
 import { StaffDmPanel } from "@/components/messages/staff-dm-panel";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { demoWall } from "@/lib/student-filters";
 
 // 데스크톱에서 대화 목록·대화창이 화면 높이에 맞춰 안에서만 스크롤되도록 한다.
 // 셸 상단 바(56) + main 위·아래 여백(32·64) + 페이지 머리(~100) ≈ 252px.
@@ -12,6 +13,7 @@ export default async function StaffMessagesPage() {
   const { user } = await requireDashboardSession();
   const staff = await prisma.user.findMany({
     where: {
+      ...demoWall(user.id),
       status: "ACTIVE",
       role: { not: "STUDENT" },
       id: { not: user.id },

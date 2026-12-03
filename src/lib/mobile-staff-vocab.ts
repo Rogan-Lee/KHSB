@@ -8,6 +8,7 @@ import { getAppUrl } from "@/lib/app-url";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
 import { assignVocabExam, reissueVocabAttemptLink } from "@/lib/vocab-admin-core";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -219,7 +220,7 @@ export async function getStaffVocabExam(examId: string, now = new Date()) {
 export async function getStaffVocabRoster(examId: string | null) {
   const [students, assigned] = await Promise.all([
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       orderBy: [{ isOnlineManaged: "desc" }, { grade: "asc" }, { name: "asc" }],
       select: { id: true, name: true, grade: true, school: true, seat: true, isOnlineManaged: true },
     }),

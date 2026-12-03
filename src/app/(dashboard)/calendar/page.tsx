@@ -8,6 +8,7 @@ import { isGoogleCalendarConfigured, isOAuthAppConfigured } from "@/lib/google-c
 import { GoogleCalendarConnectButton } from "@/components/calendar/google-calendar-connect-button";
 import { PageHeader } from "@/components/backoffice/ui";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function CalendarPage({
   searchParams,
@@ -26,12 +27,12 @@ export default async function CalendarPage({
       orderBy: { startDate: "asc" },
     }),
     prisma.student.findMany({
-      where: { school: { not: null } },
+      where: { ...NOT_DEMO, school: { not: null } },
       select: { school: true },
       distinct: ["school"],
     }),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true },
       orderBy: { name: "asc" },
     }),

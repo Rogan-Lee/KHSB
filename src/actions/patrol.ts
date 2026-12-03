@@ -10,6 +10,7 @@ import { todayKST } from "@/lib/utils";
 import { compareSeat } from "@/lib/patrol";
 import { closePatrolRound } from "@/lib/patrol-round";
 import type { PatrolStatus } from "@/generated/prisma";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 // ───────────────────── 순찰자 인증 (매직링크 토큰 OR 로그인 세션) ─────────────────────
 
@@ -132,7 +133,7 @@ export async function getPatrolPortalData(token?: string): Promise<PatrolPortalD
   const [roster, allStudentRows, activeRound] = await Promise.all([
     getTodayRoster(),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true, seat: true },
       orderBy: [{ seat: "asc" }, { name: "asc" }],
     }),

@@ -6,6 +6,7 @@ import { markSeen } from "@/lib/sidebar-badges";
 import { normalizeDigits } from "@/lib/token-auth";
 import { ShareApplyButton, WaitlistAdmin } from "@/components/waitlist/waitlist-admin";
 import { PageHeader } from "@/components/backoffice/ui";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export default async function WaitlistAdminPage() {
       _count: { _all: true },
     }),
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true, phone: true, parentPhone: true },
       orderBy: { name: "asc" },
     }),

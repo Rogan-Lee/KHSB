@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, SearchField, Section, StatusBadge } from "@/components/backoffice/ui";
 import { VocabTestBoard } from "@/components/vocab-test/vocab-test-board";
 import { VocabOnlinePanel } from "@/components/vocab-test/vocab-online-panel";
-import { offlineStudentWhere } from "@/lib/student-filters";
+import { NOT_DEMO, offlineStudentWhere } from "@/lib/student-filters";
 import { VocabProgressPanel } from "@/components/vocab-test/progress/progress-panel";
 import { getVocabProgressBoard, todayKey } from "@/lib/vocab-plan-core";
 import { DEFAULT_WEEKDAY_RULES, addDays, dateFromKey, dateKeyOf, parseWeekdayRules, weekdaysOn } from "@/lib/vocab-plan";
@@ -101,7 +101,7 @@ export default async function VocabTestPage({
         },
       }),
       prisma.student.findMany({
-        where: { status: "ACTIVE" },
+        where: { ...NOT_DEMO, status: "ACTIVE" },
         orderBy: [{ isOnlineManaged: "desc" }, { grade: "asc" }, { name: "asc" }],
         select: { id: true, name: true, grade: true, school: true, isOnlineManaged: true },
       }),

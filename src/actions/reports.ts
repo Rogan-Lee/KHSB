@@ -9,6 +9,7 @@ import { requireAnyStaff, requireStaff, requireFullAccess } from "@/lib/roles";
 import crypto from "crypto";
 import { calcStudyMinutes, diffMinutes } from "@/lib/study-time";
 import { queueParentReportPush } from "@/lib/mobile-push";
+import { isDemoId, NOT_DEMO } from "@/lib/student-filters";
 
 // ─── 순공 시간 계산 헬퍼 — src/lib/study-time.ts (모바일 API 와 공용) ───────────
 
@@ -100,7 +101,7 @@ async function getStudyRankMap(year: number, month: number) {
 
   // ACTIVE 학생 중 데이터 없는 학생도 포함
   const activeStudents = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
+    where: { ...NOT_DEMO, status: "ACTIVE" },
     select: { id: true },
   });
   for (const s of activeStudents) {
@@ -109,6 +110,7 @@ async function getStudyRankMap(year: number, month: number) {
 
   // 내림차순 정렬 후 순위 매기기
   const entries = Array.from(minutesByStudent.entries())
+    .filter(([studentId]) => !isDemoId(studentId)) // 데모 학생의 출결(예시 데이터)은 순위·평균에서 뺀다
     .map(([studentId, minutes]) => ({ studentId, minutes: Math.max(minutes, 0) }))
     .sort((a, b) => b.minutes - a.minutes);
 
@@ -130,7 +132,7 @@ async function getGradeAverageStudyMinutes(
   rankMap?: Record<string, { rank: number; total: number; minutes: number }>
 ): Promise<number> {
   const students = await prisma.student.findMany({
-    where: { status: "ACTIVE", grade },
+    where: { ...NOT_DEMO, status: "ACTIVE", grade },
     select: { id: true },
   });
   if (students.length === 0) return 0;

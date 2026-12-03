@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PageHeader, Section } from "@/components/backoffice/ui";
 import { AcademicPlanEditor } from "@/components/academic-plans/academic-plan-editor";
 import { requireDashboardSession } from "../_lib/page-guard";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 export default async function AcademicPlansPage({
   searchParams,
@@ -21,7 +22,7 @@ export default async function AcademicPlansPage({
 
   const [students, plans] = await Promise.all([
     prisma.student.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...NOT_DEMO, status: "ACTIVE" },
       select: { id: true, name: true, grade: true },
       orderBy: { name: "asc" },
     }),

@@ -22,6 +22,7 @@ import { getTuitionSetting } from "@/lib/tuition/settings";
 import { isAutoIssuable, SCHEDULE_BLOCKER_LABEL } from "@/lib/tuition/schedule";
 import { loadTuitionSchedule } from "@/lib/tuition/schedule-data";
 import { applyProviderOrderNow } from "@/lib/tuition/settle";
+import { NOT_DEMO } from "@/lib/student-filters";
 
 /** 응답 없는 환불을 이 시간·횟수 넘게 확인하지 못하면 실패로 닫고 사람에게 넘긴다 */
 const REFUND_GIVE_UP_MS = 24 * 60 * 60 * 1000;
@@ -201,7 +202,7 @@ export async function runTuitionDailyNotices(now: Date = new Date()): Promise<{ 
   // 미납 안내 — 납부 기한 전날·당일·3일 뒤·7일 뒤. 퇴원·졸업한 학생은 자동 안내에서 뺀다
   let reminded = 0;
   const open = await prisma.tuitionInvoice.findMany({
-    where: { status: "REQUESTED", student: { status: { in: ["ACTIVE", "INACTIVE"] } } },
+    where: { status: "REQUESTED", student: { ...NOT_DEMO, status: { in: ["ACTIVE", "INACTIVE"] } } },
     select: { id: true, dueDate: true },
   });
   for (const invoice of open) {
@@ -223,6 +224,7 @@ export async function runTuitionDailyNotices(now: Date = new Date()): Promise<{ 
         status: { in: ["PAID", "PARTIALLY_REFUNDED"] },
         coverageEnd: { in: reminderDays.map((days) => addDays(today, days)) },
         student: {
+          ...NOT_DEMO,
           status: "ACTIVE",
           OR: [{ tuitionProfile: { is: null } }, { tuitionProfile: { is: { billingPaused: false } } }],
         },
