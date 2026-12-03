@@ -53,7 +53,7 @@ Optional: a student shields apps/sites they pick on their own device until they 
 Try: student > "홈" > "집중 모드" > "계속" > allow > pick apps > set any PIN > "집중 시작".
 
 NEW IN 1.3.0
-- New student accounts get an optional entry checklist (schedule, grades, mentor survey).
+- New student accounts (not the older demo one) get an optional entry checklist (schedule, grades, mentor survey).
 - Parent > "전체": "주차 등록" applies the study hall's free visitor-parking discount to a car now inside the building car park (other plates: "not found"); "쪽잠·네트워크 신청 기록" lists the child's nap and network requests.
 
 PAID CONTENT
