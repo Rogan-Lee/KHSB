@@ -36,6 +36,16 @@ describe("resolveNotificationHref", () => {
     );
   });
 
+  it("opens the guidance screen from a guidance push sent with the inquiries url", () => {
+    const push = { url: "/(parent)/inquiries", kind: "guidance", audience: "parent", studentId: "s_1" };
+    expect(resolveNotificationHref(push)).toBe("/(parent)/guidance");
+    expect(resolveNotificationHref({ ...push, kind: undefined })).toBe("/(parent)/inquiries");
+    expect(resolveNotificationHref({ url: "/(parent)/inquiries" })).toBe("/(parent)/inquiries");
+    expect(resolveNotificationHref({ url: "/(parent)/guidance" })).toBe("/(parent)/guidance");
+    // kind 만으로는 다른 화면을 바꾸지 않는다
+    expect(resolveNotificationHref({ url: "/(parent)/notices", kind: "guidance" })).toBe("/(parent)/notices");
+  });
+
   it("opens the detail screen when an id is attached", () => {
     expect(resolveNotificationHref({ url: "/student-tasks", taskId: "task_1" })).toBe(
       "/(student)/tasks/task_1",

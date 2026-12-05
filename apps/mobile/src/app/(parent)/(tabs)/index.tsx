@@ -3,6 +3,7 @@ import {
   Bell,
   CalendarCheck,
   CalendarClock,
+  ClipboardCheck,
   FileText,
   GraduationCap,
   Megaphone,
@@ -25,6 +26,8 @@ import {
   EmptyState,
   ErrorState,
   HeaderIconButton,
+  IconTile,
+  ListRow,
   Screen,
   Section,
   ShortcutGrid,
@@ -59,9 +62,10 @@ import { useResponsive } from '@/lib/responsive';
 
 // typed routes 생성 전에도 컴파일되도록 Href 로 고정
 const TUITION_ROUTE = '/(parent)/tuition' as Href;
+const GUIDANCE_ROUTE = '/(parent)/guidance' as Href;
 
 /**
- * 학부모 홈(오늘) — (수강료 알림) · 지금 상태 · 오늘 타임라인 · 이번 주 공부 시간 · 상벌점 · 리포트 · 공지
+ * 학부모 홈(오늘) — (수강료 알림) · 지금 상태 · 바로가기 · 지도 요청 · 오늘 타임라인 · 이번 주 공부 시간 · 상벌점 · 리포트 · 공지
  * 태블릿: 큰 머리말(지금 상태) → 숫자 타일(입실·공부 시간·상벌점) → 두 칸(이번 주 그래프 / 오늘 하루·리포트·공지)
  */
 export default function ParentHomeScreen() {
@@ -142,6 +146,17 @@ export default function ParentHomeScreen() {
         />
       </Section>
     );
+    // 지도 요청 — 바로가기는 9칸(3×3)을 지키려고 타일을 늘리지 않고, 바로 아래 한 줄 카드로 둔다
+    const guidance = (
+      <Section flush>
+        <ListRow
+          href={GUIDANCE_ROUTE}
+          leading={<IconTile icon={ClipboardCheck} tone="ok" />}
+          title="지도 요청"
+          description="선생님께 자녀 지도를 부탁해요"
+        />
+      </Section>
+    );
     const latestReport = (
       <LatestReportCard
         latestReportAt={overview.data ? (overviewChild?.latestAnyReportAt ?? overviewChild?.latestReportAt ?? null) : undefined}
@@ -149,7 +164,7 @@ export default function ParentHomeScreen() {
       />
     );
     if (isTablet) {
-      // 지금 상태·상벌점은 머리말과 숫자 타일로 올라간다. 바로가기는 사이드바에 있어 가로에서는 뺀다(세로 레일엔 없음)
+      // 지금 상태·상벌점은 머리말과 숫자 타일로 올라간다. 바로가기·지도 요청은 사이드바에 있어 가로에서는 뺀다(세로 레일엔 없음)
       const copy = heroCopy(t);
       const childInfo = [t.child.name, t.child.grade, t.child.seat ? `${t.child.seat}번` : null].filter(Boolean).join(' · ');
       body = (
@@ -162,6 +177,7 @@ export default function ParentHomeScreen() {
                 <WeekStudyCard stats={week.data} loading={week.isLoading} />
                 <ChildPlanCard studentId={t.child.id} />
                 {!isWide && shortcuts}
+                {!isWide && guidance}
               </DashCol>
               <DashCol>
                 <TodayTimelineCard today={t} />
@@ -177,6 +193,7 @@ export default function ParentHomeScreen() {
         <Stack>
           <TodayHero today={t} />
           {shortcuts}
+          {guidance}
           <TodayTimelineCard today={t} />
           <WeekStudyCard stats={week.data} loading={week.isLoading} />
           <ChildPlanCard studentId={t.child.id} />

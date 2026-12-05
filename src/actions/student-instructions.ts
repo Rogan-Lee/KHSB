@@ -9,11 +9,14 @@ import { draftParentInquiryReply, replyToParentInquiry } from "@/lib/parent-inqu
 import { isAnyStaff } from "@/lib/roles";
 import {
   ackInstruction,
+  createPastedRequest,
   discardInstructionDraft,
   draftInstructionFromRequest,
   getInstructionInbox,
   getStudentInstructionsForStaff,
   listInstructionsForStudent,
+  recordInstructionResult,
+  recordParentReply,
   sendInstruction,
   sendInstructionPushes,
 } from "@/lib/student-instructions";
@@ -89,6 +92,45 @@ export async function regenerateInstructionDraftAction(requestId: string) {
     }
     revalidatePath("/instructions");
     return draft;
+  });
+}
+
+/** 카카오톡·문자·전화로 받은 지도 요청 붙여 넣어 등록 — 처리할 요청에 AI 초안과 함께 올라간다 */
+export async function createPastedRequestAction(input: {
+  studentId: string;
+  content: string;
+  channel: string;
+  requesterId?: string;
+}) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const created = await createPastedRequest(staff, input);
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${created.studentId}`);
+    revalidatePath("/attendance");
+    return created;
+  });
+}
+
+/** 지시한 뒤의 결과 남기기 — 요청한 학부모에게 전달된다 */
+export async function recordInstructionResultAction(input: { id: string; note: string }) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const item = await recordInstructionResult(staff, input.id, { note: input.note });
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${item.student.id}`);
+    return item;
+  });
+}
+
+/** 학부모에게 카카오톡·문자·전화로 직접 보낸 답장 기록 — 보낸 글·사람·시각 */
+export async function recordParentReplyAction(input: { id: string; text: string }) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const item = await recordParentReply(staff, input.id, { text: input.text });
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${item.student.id}`);
+    return item;
   });
 }
 
