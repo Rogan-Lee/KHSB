@@ -22,14 +22,17 @@ async function requireStaffSession() {
 
 /** 종소리 PC 의 설정 저장 (직원). PC 는 다음 확인(1분 안)에 받아 간다 */
 export async function saveBellDevice(
-  patch: Partial<Pick<BellDeviceSettings, "enabled" | "start" | "end" | "volume" | "keepAwake" | "startSound" | "endSound">>,
+  patch: Partial<Pick<BellDeviceSettings, "enabled" | "start" | "end" | "volume" | "keepAwake" | "startSound" | "endSound" | "repeat">>,
 ): Promise<void> {
   await requireStaffSession();
   const clean: typeof patch = {};
   for (const key of ["enabled", "start", "end", "keepAwake"] as const) {
     if (typeof patch[key] === "boolean") clean[key] = patch[key];
   }
-  if (typeof patch.volume === "number") clean.volume = patch.volume;
+  // 범위(음량 0~100, 반복 1~5)는 저장할 때 맞춰진다(parseBellDeviceSettings)
+  for (const key of ["volume", "repeat"] as const) {
+    if (typeof patch[key] === "number") clean[key] = patch[key];
+  }
   // 없는 음원 id 는 저장할 때 기본 음원으로 바뀐다(parseBellDeviceSettings)
   for (const key of ["startSound", "endSound"] as const) {
     if (typeof patch[key] === "string") clean[key] = patch[key];

@@ -1,6 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-import { BELL_SOUNDS_VERSION, DEFAULT_BELL_SOUND, isBellSoundId, renderBell, wavBytes, type BellKind } from "@/lib/bell-sounds";
+import {
+  BELL_SOUNDS_VERSION,
+  DEFAULT_BELL_SOUND,
+  cleanBellRepeat,
+  isBellSoundId,
+  renderBell,
+  wavBytes,
+  type BellKind,
+} from "@/lib/bell-sounds";
 import { bellsFor, type Bell } from "@/lib/class-periods";
 import { prisma } from "@/lib/prisma";
 
@@ -31,6 +39,8 @@ export type BellDeviceSettings = {
   /** 시작종·끝종 음원 (src/lib/bell-sounds.ts 의 id) */
   startSound: string;
   endSound: string;
+  /** 종 하나를 이어서 울리는 횟수(1~5) */
+  repeat: number;
   /** "시험으로 울려 보기"를 누른 시각(ms). 장비는 처음 보는 값이면 한 번 울린다 */
   testNonce: number | null;
 };
@@ -44,6 +54,7 @@ export const BELL_DEVICE_DEFAULTS: BellDeviceSettings = {
   keepAwake: true,
   startSound: DEFAULT_BELL_SOUND,
   endSound: DEFAULT_BELL_SOUND,
+  repeat: 1,
   testNonce: null,
 };
 
@@ -66,6 +77,7 @@ export function parseBellDeviceSettings(raw: string | null | undefined): BellDev
     keepAwake: typeof v.keepAwake === "boolean" ? v.keepAwake : d.keepAwake,
     startSound: isBellSoundId(v.startSound) ? v.startSound : d.startSound,
     endSound: isBellSoundId(v.endSound) ? v.endSound : d.endSound,
+    repeat: cleanBellRepeat(v.repeat ?? d.repeat),
     testNonce: typeof v.testNonce === "number" && Number.isFinite(v.testNonce) ? v.testNonce : null,
   };
 }
@@ -79,7 +91,7 @@ export type BellDevicePayload = {
   keepAwake: boolean;
   humLevel: number;
   testNonce: number | null;
-  /** 음원·음량이 바뀌면 달라진다 — PC 는 이 값이 바뀌면 WAV 를 다시 받아 간다 */
+  /** 음원·반복 횟수·음량이 바뀌면 달라진다 — PC 는 이 값이 바뀌면 WAV 를 다시 받아 간다 */
   soundVersion: string;
   /** "YYYY-MM-DD"(KST) → 그날 울릴 종 */
   days: Record<string, Bell[]>;
@@ -105,15 +117,15 @@ export function bellTokenMatches(settings: BellDeviceSettings, authorization: st
   return timingSafeEqual(Buffer.from(hashToken(m[1]), "hex"), Buffer.from(settings.tokenHash, "hex"));
 }
 
-/** PC 가 받아 두는 WAV 의 버전 — 음원·음량·절전 방지 세기·합성 코드가 바뀌면 달라진다 */
+/** PC 가 받아 두는 WAV 의 버전 — 음원·반복 횟수·음량·절전 방지 세기·합성 코드가 바뀌면 달라진다 */
 export function bellSoundVersion(settings: BellDeviceSettings): string {
-  return [BELL_SOUNDS_VERSION, settings.startSound, settings.endSound, settings.volume, HUM_LEVEL].join("|");
+  return [BELL_SOUNDS_VERSION, settings.startSound, settings.endSound, settings.repeat, settings.volume, HUM_LEVEL].join("|");
 }
 
-/** PC 가 받아 가는 종소리 WAV — 고른 음원에 음량을 반영하고 앞에 들리지 않는 낮은 소리를 붙인다 */
+/** PC 가 받아 가는 종소리 WAV — 고른 음원을 반복 횟수만큼 잇고 음량을 반영한 뒤 앞에 들리지 않는 낮은 소리를 붙인다 */
 export function bellWavFor(settings: BellDeviceSettings, kind: BellKind): Uint8Array {
   const id = kind === "start" ? settings.startSound : settings.endSound;
-  return wavBytes(renderBell(id, kind, settings.volume / 100, HUM_LEVEL));
+  return wavBytes(renderBell(id, kind, settings.volume / 100, HUM_LEVEL, settings.repeat));
 }
 
 /**

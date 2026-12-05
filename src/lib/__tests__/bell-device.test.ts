@@ -42,8 +42,12 @@ describe("PC 에 내려 주는 종 설정", () => {
     const base = bellPayloadFor(settings(), now, null)!;
     expect(bellPayloadFor(settings({ startSound: "harp" }), now, null)!.soundVersion).not.toBe(base.soundVersion);
     expect(bellPayloadFor(settings({ volume: 40 }), now, null)!.soundVersion).not.toBe(base.soundVersion);
+    expect(bellPayloadFor(settings({ repeat: 2 }), now, null)!.soundVersion).not.toBe(base.soundVersion);
     expect(bellPayloadFor(settings({ enabled: false }), now, null)!.soundVersion).toBe(base.soundVersion);
     expect(parseBellDeviceSettings(JSON.stringify({ startSound: "없는 음원" }))).toMatchObject({ startSound: "school", endSound: "school" });
+    // 반복 횟수: 예전에 저장한 값(없음)은 1, 범위 밖은 1~5 로
+    expect(settings().repeat).toBe(1);
+    expect([settings({ repeat: 3 }).repeat, settings({ repeat: 99 }).repeat, settings({ repeat: "x" }).repeat]).toEqual([3, 5, 1]);
   });
 
   it("PC 가 받아 가는 WAV 는 고른 음원으로 만든다", () => {
@@ -52,6 +56,8 @@ describe("PC 에 내려 주는 종 설정", () => {
     expect(String.fromCharCode(...a.slice(0, 4))).toBe("RIFF");
     expect(a.length).not.toBe(b.length);
     expect(bellWavFor(settings({ endSound: "bowl" }), "end").length).toBeGreaterThan(100_000);
+    // 반복하면 그만큼 긴 WAV 를 받아 간다
+    expect(bellWavFor(settings({ repeat: 2 }), "start").length).toBeGreaterThan(bellWavFor(settings(), "start").length * 1.5);
   });
 
   it("깨진 설정은 기본값으로 읽는다", () => {

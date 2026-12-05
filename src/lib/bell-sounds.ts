@@ -12,7 +12,15 @@ export const BELL_SAMPLE_RATE = 22_050; // 종소리 대역(4kHz 아래)에는 �
 export const BELL_PREROLL_SECONDS = 2;
 const HUM_HZ = 30;
 /** 소리를 바꾸면 올린다 — PC 프로그램이 받아 둔 WAV 를 다시 받게 된다 */
-export const BELL_SOUNDS_VERSION = 1;
+export const BELL_SOUNDS_VERSION = 2;
+/** 종 하나를 이어서 울리는 횟수의 한도. 가장 긴 음원(약 14초)을 다 채워도 1분쯤이다 */
+export const BELL_REPEAT_MAX = 5;
+
+/** 반복 횟수를 1~BELL_REPEAT_MAX 의 정수로 맞춘다(이상한 값은 1) */
+export function cleanBellRepeat(value: unknown): number {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) ? Math.max(1, Math.min(BELL_REPEAT_MAX, n)) : 1;
+}
 
 export type BellKind = "start" | "end";
 
@@ -58,72 +66,113 @@ const KALIMBA: Timbre = { attack: 0.004, partials: [[1, 1], [2, 0.06, 2], [6.27,
 const WIND: Timbre = { attack: 0.005, partials: [[1, 1], [2.76, 0.14, 3]], beat: 0.5 };
 const PIANO: Timbre = { attack: 0.006, partials: [[1, 1], [2, 0.42, 1.3], [3, 0.18, 1.8], [4, 0.09, 2.4], [5, 0.04, 3]] };
 
-// ─── 가락 ────────────────────────────────────────────────────────────
+// ─── 가락을 적는 법 ───────────────────────────────────────────────────
 
-/** 같은 간격으로 이어지는 음들. 마지막 음은 길게 남긴다 */
-function run(pitches: string, gap: number, length: number, lastLength = length * 1.7): Note[] {
-  const list = pitches.split(" ");
-  return list.map((p, i): Note => [p, i * gap, i === list.length - 1 ? lastLength : length]);
+/**
+ * 가락을 글로 적는다. 음이름을 띄어 쓰고 한 칸이 unit 초다.
+ *  · "-" 는 한 칸 쉬기(앞 음이 그동안 울린다), "|" 는 읽기 좋으라고 넣는 마디 줄(칸을 차지하지 않는다)
+ *  · "G4*2" 는 그 음만 기본 길이의 2배로 울린다
+ *  · 맨 끝 음은 lastLength 초 동안 울린다
+ */
+function seq(score: string, unit: number, length: number, lastLength = length * 1.7): Note[] {
+  const notes: Note[] = [];
+  score
+    .split(/\s+/)
+    .filter((token) => token && token !== "|")
+    .forEach((token, i) => {
+      if (token === "-") return;
+      const [pitch, times] = token.split("*");
+      notes.push([pitch, i * unit, length * (times ? Number(times) : 1)]);
+    });
+  if (notes.length) notes[notes.length - 1][2] = lastLength;
+  return notes;
 }
+
+/** 음들을 by 초 뒤로 민다. gain 을 주면 그만큼 작게 */
+function after(by: number, notes: Note[], gain = 1): Note[] {
+  return notes.map(([pitch, at, length, g = 1]): Note => [pitch, at + by, length, g * gain]);
+}
+
+/** 마디 여럿을 every 초 간격으로 잇는다. 마디의 끝 음은 조금 더, 맨 끝 음은 lastLength 초 동안 울린다 */
+function phrases(parts: string[], every: number, unit: number, length: number, lastLength: number): Note[] {
+  return parts.flatMap((part, i) => after(i * every, seq(part, unit, length, i === parts.length - 1 ? lastLength : length * 1.3)));
+}
+
+/** 피아노: 마디마다 낮은 화음을 깔고 그 위에 음 넷을 차례로 얹는다 */
+function pianoBars(bars: [bass: string, top: string][]): Note[] {
+  return bars.flatMap(([bass, top], i) =>
+    after(i * 2.3, [
+      ...bass.split(" ").map((pitch): Note => [pitch, 0, 3.2, 0.55]),
+      ...after(0.15, seq(top, 0.5, 1.5, i === bars.length - 1 ? 3.0 : 1.5)),
+    ]),
+  );
+}
+
+// ─── 음원 ────────────────────────────────────────────────────────────
+// 한 번 울리는 길이는 7~14초. 더 길게 울리려면 반복 횟수를 올린다.
 
 const CHIMES: BellSound[] = [
   {
     id: "school",
     name: "학교 종",
-    description: "딩동댕동. 가장 익숙한 학교 종 가락이에요.",
+    description: "딩동댕동, 댕동딩동. 가장 익숙한 학교 종 가락이에요.",
     timbre: CHIME,
-    start: run("E5 C5 D5 G4", 0.62, 1.5),
-    end: run("G4 D5 E5 C5", 0.62, 1.5),
+    start: phrases(["E5 C5 D5 G4", "G4 D5 E5 C5"], 3.4, 0.62, 1.6, 2.6),
+    end: phrases(["C5 E5 D5 G4", "C5 D5 E5 C5"], 3.4, 0.62, 1.6, 2.6),
   },
   {
     id: "soft",
     name: "부드러운 차임",
-    description: "맑은 음 네 개가 천천히 올라가요. 끝종은 내려와요.",
+    description: "맑은 음이 천천히 올라가요. 끝종은 내려와요.",
     timbre: SOFT,
-    start: run("C5 E5 G5 C6", 0.5, 1.6),
-    end: run("C6 G5 E5 C5", 0.5, 1.6),
+    start: phrases(["C5 E5 G5 C6", "B4 D5 G5 B5", "C5 E5 G5 C6"], 3.0, 0.5, 1.6, 2.8),
+    end: phrases(["C6 G5 E5 C5", "B5 G5 D5 B4", "C6 G5 E5 C5"], 3.0, 0.5, 1.6, 2.8),
   },
   {
     id: "dingdong",
     name: "딩동",
-    description: "두 음으로 짧게. 끝종은 세 음으로 내려와요.",
+    description: "딩동, 두 음을 세 번. 끝종은 세 음으로 내려와요.",
     timbre: BELL,
-    start: run("E5 C5", 0.75, 1.8),
-    end: run("G5 E5 C5", 0.65, 1.6),
+    start: phrases(["E5 C5", "E5 C5", "E5 C5"], 3.0, 0.8, 1.9, 3.0),
+    end: phrases(["G5 E5 C5", "G5 E5 C5"], 3.4, 0.7, 1.8, 3.0),
   },
   {
     id: "announce",
     name: "안내 차임",
     description: "안내 방송 앞에 나오는 것 같은 은은한 차임이에요.",
     timbre: VIBRA,
-    start: run("G4 C5 E5 G5", 0.48, 1.7),
-    end: run("G5 E5 C5 G4", 0.48, 1.7),
+    start: phrases(["G4 C5 E5 G5", "A4 C5 F5 A5", "G4 C5 E5 G5"], 3.0, 0.48, 1.7, 3.0),
+    end: phrases(["G5 E5 C5 G4", "A5 F5 C5 A4", "G5 E5 D5 C5"], 3.0, 0.48, 1.7, 3.0),
   },
   {
     id: "marimba",
     name: "마림바",
     description: "나무 건반의 따뜻하고 통통 튀는 소리예요.",
     timbre: MARIMBA,
-    start: run("C5 E5 G5 E5 C6", 0.2, 0.7, 1.3),
-    end: run("C6 G5 E5 G5 C5", 0.2, 0.7, 1.3),
+    start: phrases(["C5 E5 G5 E5 C6", "A4 C5 F5 C5 A5", "G4 B4 D5 B4 G5", "C5 E5 G5 E5 C6"], 1.6, 0.2, 0.7, 1.6),
+    end: phrases(["C6 G5 E5 G5 C5", "A5 F5 C5 F5 A4", "G5 D5 B4 D5 G4", "C6 G5 E5 G5 C5"], 1.6, 0.2, 0.7, 1.6),
   },
   {
     id: "musicbox",
     name: "오르골",
     description: "작고 높은 오르골 소리로 조용히 알려요.",
     timbre: MUSIC_BOX,
-    start: run("G5 C6 E6 G6 E6 C6", 0.24, 1.0, 2.0),
-    end: run("E6 C6 G5 E5 C5", 0.28, 1.1, 2.2),
+    start: phrases(["G5 C6 E6 G6 E6 C6", "A5 C6 F6 A6 F6 C6", "G5 B5 D6 G6 D6 B5", "G5 C6 E6 G6 E6 C6"], 1.9, 0.24, 1.0, 2.2),
+    end: phrases(["E6 C6 G5 E5 C5", "F6 C6 A5 F5 C5", "D6 B5 G5 D5 B4", "E6 C6 G5 E5 C5"], 2.0, 0.26, 1.1, 2.4),
   },
   {
     id: "bowl",
     name: "싱잉볼",
-    description: "낮고 길게 울리는 한 번의 종. 끝종은 두 번 울려요.",
+    description: "낮고 길게 울리는 종을 두 번. 끝종은 세 번 울려요.",
     timbre: BOWL,
-    start: [["F4", 0, 5.5]],
+    start: [
+      ["F4", 0, 6],
+      ["F4", 4, 7],
+    ],
     end: [
-      ["F4", 0, 4.5],
-      ["F4", 2.0, 4.5],
+      ["F4", 0, 6],
+      ["F4", 3.6, 6],
+      ["F4", 7.2, 7],
     ],
   },
   {
@@ -131,16 +180,16 @@ const CHIMES: BellSound[] = [
     name: "하프",
     description: "줄을 쓸어 올리는 하프 소리예요. 끝종은 쓸어 내려요.",
     timbre: HARP,
-    start: run("C4 E4 G4 C5 E5 G5 C6", 0.11, 1.6, 2.6),
-    end: run("C6 G5 E5 C5 G4 E4 C4", 0.11, 1.6, 2.6),
+    start: phrases(["C4 E4 G4 C5 E5 G5 C6", "C4 F4 A4 C5 F5 A5 C6", "B3 D4 G4 B4 D5 G5 B5", "C4 E4 G4 C5 E5 G5 C6"], 2.0, 0.11, 1.6, 2.8),
+    end: phrases(["C6 G5 E5 C5 G4 E4 C4", "C6 A5 F5 C5 A4 F4 C4", "B5 G5 D5 B4 G4 D4 B3", "C6 G5 E5 C5 G4 E4 C4"], 2.0, 0.11, 1.6, 2.8),
   },
   {
     id: "kalimba",
     name: "칼림바",
-    description: "엄지로 튕기는 작은 건반 소리. 맑고 짧아요.",
+    description: "엄지로 튕기는 작은 건반 소리. 맑고 가벼워요.",
     timbre: KALIMBA,
-    start: run("G4 C5 D5 E5 G5 C6", 0.22, 0.9, 2.0),
-    end: run("C6 G5 E5 D5 C5 G4", 0.24, 0.9, 2.2),
+    start: phrases(["G4 C5 D5 E5 G5 C6", "A4 C5 D5 E5 A5 G5", "G4 C5 D5 E5 G5 C6"], 2.2, 0.22, 0.9, 2.0),
+    end: phrases(["C6 G5 E5 D5 C5 G4", "C6 A5 E5 D5 C5 A4", "G5 E5 D5 C5 G4 C5"], 2.3, 0.24, 0.9, 2.2),
   },
   {
     id: "windchime",
@@ -153,7 +202,15 @@ const CHIMES: BellSound[] = [
       ["C6", 0.66, 2.6],
       ["G5", 1.12, 2.6, 0.8],
       ["D6", 1.42, 2.8, 0.7],
-      ["A5", 2.0, 3.0, 0.8],
+      ["A5", 2.0, 2.6, 0.8],
+      ["E6", 2.75, 2.4, 0.7],
+      ["C6", 3.1, 2.6, 0.8],
+      ["G5", 3.62, 2.6, 0.7],
+      ["A5", 4.15, 2.6],
+      ["D6", 4.5, 2.6, 0.6],
+      ["E5", 5.2, 2.8, 0.8],
+      ["C6", 5.95, 2.8, 0.7],
+      ["A5", 6.7, 3.4, 0.9],
     ],
     end: [
       ["D6", 0, 2.4, 0.8],
@@ -161,7 +218,14 @@ const CHIMES: BellSound[] = [
       ["A5", 0.74, 2.6],
       ["E6", 1.1, 2.6, 0.6],
       ["G5", 1.5, 2.8, 0.8],
-      ["C5", 2.1, 3.2, 0.9],
+      ["C6", 2.15, 2.6, 0.7],
+      ["A5", 2.8, 2.6, 0.8],
+      ["D6", 3.2, 2.4, 0.6],
+      ["G5", 3.75, 2.6, 0.8],
+      ["E5", 4.4, 2.8, 0.8],
+      ["A5", 5.0, 2.6, 0.6],
+      ["G5", 5.7, 2.8, 0.8],
+      ["C5", 6.5, 3.6, 0.9],
     ],
   },
   {
@@ -169,24 +233,25 @@ const CHIMES: BellSound[] = [
     name: "피아노",
     description: "낮은 화음 위로 음 넷이 차례로 올라가요. 끝종은 내려와요.",
     timbre: PIANO,
-    start: [
-      ["C4", 0, 3.2, 0.6],
-      ["G4", 0, 3.2, 0.5],
-      ["C5", 0.15, 1.6],
-      ["D5", 0.65, 1.6],
-      ["E5", 1.15, 1.6],
-      ["G5", 1.65, 3.0],
-    ],
-    end: [
-      ["C4", 0, 3.2, 0.6],
-      ["G4", 0, 3.2, 0.5],
-      ["G5", 0.15, 1.6],
-      ["E5", 0.65, 1.6],
-      ["D5", 1.15, 1.6],
-      ["C5", 1.65, 3.0],
-    ],
+    start: pianoBars([
+      ["C4 G4", "C5 D5 E5 G5"],
+      ["F3 C4", "A4 C5 F5 A5"],
+      ["C4 G4", "C5 E5 G5 C6"],
+    ]),
+    end: pianoBars([
+      ["C4 G4", "G5 E5 D5 C5"],
+      ["F3 C4", "A5 F5 C5 A4"],
+      ["C4 G4", "G5 E5 D5 C5"],
+    ]),
   },
 ];
+
+// 캐논의 두 성부 — 둘째 줄이 첫째 줄을 3도 아래에서 따라간다
+const CANON_TOP = "F#5 E5 D5 C#5 B4 A4 B4 C#5";
+const CANON_LOW = "D5 C#5 B4 A4 G4 F#4 G4 E4";
+// 모차르트 피아노 소나타 16번(K.545) 첫 네 마디. 한 칸 = 16분음표
+const MOZART_1 = "C5*1.6 - - - - - - - E5 - - - G5 - - - | B4*1.4 - - - - - C5 D5 C5 - - - - - - -";
+const MOZART_2 = "A5*1.6 - - - - - - - G5 - - - C6 - - - | G5 - - - F5 - E5 F5 E5 - - - - - - -";
 
 // 저작권이 끝난 곡의 한 대목
 const MELODIES: BellSound[] = [
@@ -195,160 +260,99 @@ const MELODIES: BellSound[] = [
     name: "엘리제를 위하여",
     description: "베토벤의 익숙한 첫머리를 오르골 소리로.",
     timbre: MUSIC_BOX,
-    start: run("E5 D#5 E5 D#5 E5 B4 D5 C5 A4", 0.27, 0.9, 2.2),
-    end: run("C4 E4 A4 B4 E4 G#4 B4 C5", 0.3, 0.9, 2.2),
+    start: seq("E5 D#5 E5 D#5 E5 B4 D5 C5 A4*1.5 - - C4 E4 A4 B4*1.5 - - E4 G#4 B4 C5", 0.27, 0.9, 2.4),
+    end: seq("E5 D#5 E5 D#5 E5 B4 D5 C5 A4*1.5 - - C4 E4 A4 B4*1.5 - - E4 C5 B4 A4", 0.27, 0.9, 2.6),
   },
   {
     id: "canon",
     name: "캐논",
-    description: "파헬벨의 캐논 가락을 느리고 부드럽게.",
+    description: "파헬벨의 캐논. 한 줄로 시작해 두 줄이 겹쳐요.",
     timbre: SOFT,
-    start: run("F#5 E5 D5 C#5", 0.62, 1.5),
-    end: run("B4 A4 B4 C#5 D5", 0.56, 1.4),
+    start: [
+      ...seq(CANON_TOP, 0.6, 1.5, 1.5),
+      ...after(4.8, seq(`${CANON_TOP} D5`, 0.6, 1.5, 2.8)),
+      ...after(4.8, seq(`${CANON_LOW} F#4`, 0.6, 1.5, 2.8), 0.7),
+    ],
+    end: [...seq(`${CANON_TOP} D5`, 0.6, 1.5, 3.0), ...after(0, seq(`${CANON_LOW} F#4`, 0.6, 1.5, 3.0), 0.7)],
   },
   {
     id: "morning",
     name: "아침",
     description: "그리그의 '아침' 첫머리를 플루트 같은 소리로.",
     timbre: FLUTE,
-    start: run("G5 E5 D5 C5 D5 E5 G5", 0.32, 0.5, 1.6),
-    end: run("E5 D5 C5 D5 E5 D5 C5", 0.32, 0.5, 1.8),
+    start: seq(
+      "G5 - E5 - D5 - C5 - D5 - E5 - | G5 - E5 - D5 - C5 - D5 E5 G5 E5 | G5 - A5 - E5 - A5 - G5 - E5 - | D5 - C5",
+      0.16,
+      0.55,
+      2.2,
+    ),
+    end: seq("G5 - E5 - D5 - C5 - D5 - E5 - | G5 - A5 - E5 - A5 - G5 - E5 - | D5 - C5", 0.19, 0.6, 2.6),
   },
   {
     id: "lullaby",
     name: "자장가",
     description: "브람스의 자장가. 쉬는 시간과 마칠 때 어울려요.",
     timbre: MUSIC_BOX,
-    start: [
-      ["E5", 0, 0.5],
-      ["E5", 0.3, 0.5],
-      ["G5", 0.6, 1.3],
-      ["E5", 1.5, 0.5],
-      ["E5", 1.8, 0.5],
-      ["G5", 2.1, 2.2],
-    ],
-    end: [
-      ["E5", 0, 0.5],
-      ["G5", 0.3, 0.5],
-      ["C6", 0.6, 1.1],
-      ["B5", 1.2, 0.9],
-      ["A5", 1.8, 0.9],
-      ["A5", 2.4, 0.9],
-      ["G5", 3.0, 2.4],
-    ],
+    start: seq("E5 E5 | G5*1.6 - - E5 E5*1.3 - | G5*2 - - - E5 G5 | C6*1.3 - B5*1.6 - - A5 | A5*1.3 - G5", 0.3, 0.7, 2.6),
+    end: seq("D5 E5 | F5*1.3 - D5*1.3 - D5 E5 | F5*2 - - - D5 F5 | B5 A5 G5*1.3 - B5*1.3 - | C6", 0.3, 0.7, 2.8),
   },
   {
     id: "ode",
     name: "환희의 송가",
     description: "베토벤 교향곡 9번의 가락. 밝고 또렷해요.",
     timbre: VIBRA,
-    start: run("E5 E5 F5 G5 G5 F5 E5 D5", 0.3, 0.6, 1.8),
-    end: [
-      ["C5", 0, 0.6],
-      ["C5", 0.3, 0.6],
-      ["D5", 0.6, 0.6],
-      ["E5", 0.9, 0.6],
-      ["D5", 1.2, 0.75],
-      ["C5", 1.65, 0.4],
-      ["C5", 1.8, 2.2],
-    ],
+    start: seq("E5 - E5 - F5 - G5 - | G5 - F5 - E5 - D5 - | C5 - C5 - D5 - E5 - | E5*1.4 - - D5 D5", 0.21, 0.6, 2.2),
+    end: seq("E5 - E5 - F5 - G5 - | G5 - F5 - E5 - D5 - | C5 - C5 - D5 - E5 - | D5*1.4 - - C5 C5", 0.21, 0.6, 2.6),
   },
   {
     id: "twinkle",
     name: "작은 별",
     description: "누구나 아는 '반짝반짝 작은 별' 가락이에요.",
     timbre: CHIME,
-    start: run("C5 C5 G5 G5 A5 A5 G5", 0.32, 0.8, 2.0),
-    end: run("F5 F5 E5 E5 D5 D5 C5", 0.32, 0.8, 2.2),
+    start: seq("C5 C5 G5 G5 A5 A5 G5*1.5 - | F5 F5 E5 E5 D5 D5 C5", 0.36, 0.8, 2.4),
+    end: seq("G5 G5 F5 F5 E5 E5 D5*1.5 - | F5 F5 E5 E5 D5 D5 C5", 0.36, 0.8, 2.6),
   },
   {
     id: "minuet",
     name: "미뉴에트",
     description: "바흐의 음악 수첩에 실린 사장조 미뉴에트. 단정하고 가벼워요.",
     timbre: HARP,
-    start: [
-      ["D5", 0, 0.8],
-      ["G4", 0.4, 0.5],
-      ["A4", 0.6, 0.5],
-      ["B4", 0.8, 0.5],
-      ["C5", 1.0, 0.5],
-      ["D5", 1.2, 0.8],
-      ["G4", 1.6, 0.8],
-      ["G4", 2.0, 2.2],
-    ],
-    end: [
-      ["E5", 0, 0.8],
-      ["C5", 0.4, 0.5],
-      ["D5", 0.6, 0.5],
-      ["E5", 0.8, 0.5],
-      ["F#5", 1.0, 0.5],
-      ["G5", 1.2, 0.8],
-      ["G4", 1.6, 0.8],
-      ["G4", 2.0, 2.4],
-    ],
+    start: seq("D5 - G4 A4 B4 C5 | D5 - G4 - G4 - | E5 - C5 D5 E5 F#5 | G5 - G4 - G4", 0.24, 0.6, 2.2),
+    end: seq("C5 - D5 C5 B4 A4 | B4 - C5 B4 A4 G4 | A4 - B4 A4 G4 F#4 | G4", 0.24, 0.6, 2.8),
   },
   {
     id: "greensleeves",
     name: "그린슬리브스",
     description: "영국의 옛 민요. 차분하고 조금 쓸쓸한 가락이에요.",
     timbre: FLUTE,
-    start: [
-      ["A4", 0, 0.5],
-      ["C5", 0.26, 0.75],
-      ["D5", 0.78, 0.45],
-      ["E5", 1.04, 0.6],
-      ["F5", 1.43, 0.3],
-      ["E5", 1.56, 0.45],
-      ["D5", 1.82, 0.75],
-      ["B4", 2.34, 0.45],
-      ["G4", 2.6, 0.6],
-      ["A4", 2.99, 0.3],
-      ["B4", 3.12, 0.45],
-      ["C5", 3.38, 0.75],
-      ["A4", 3.9, 2.4],
-    ],
-    end: [
-      ["C5", 0, 0.5],
-      ["B4", 0.39, 0.3],
-      ["A4", 0.52, 0.45],
-      ["G#4", 0.78, 0.5],
-      ["F#4", 1.17, 0.3],
-      ["G#4", 1.3, 0.45],
-      ["A4", 1.56, 2.8],
-    ],
+    start: seq(
+      "A4 - | C5 - - - D5 - E5 - - F5 E5 - | D5 - - - B4 - G4 - - A4 B4 - | C5 - - - A4 - A4 - - G#4 A4 - | B4 - - - G#4 - E4",
+      0.13,
+      0.7,
+      2.6,
+    ),
+    end: seq(
+      "A4 - | C5 - - - D5 - E5 - - F5 E5 - | D5 - - - B4 - G4 - - A4 B4 - | C5 - - B4 A4 - G#4 - - F#4 G#4 - | A4",
+      0.13,
+      0.7,
+      3.0,
+    ),
   },
   {
     id: "gymnopedie",
     name: "짐노페디",
     description: "사티의 짐노페디 1번. 느리고 조용해요.",
     timbre: SOFT,
-    start: run("F#5 A5 G5 F#5 C#5 B4 C#5 D5 A4", 0.46, 1.0, 2.8),
-    end: run("C#5 B4 C#5 D5 A4 F#4", 0.5, 1.0, 3.2),
+    start: seq("F#5 A5 | G5 F#5 C#5 | B4 C#5 D5 | A4*2 - - | F#4", 0.6, 1.2, 3.4),
+    end: seq("B4 C#5 D5 | A4*2 - - | C#5*2 - - | F#5*2 - - | E5", 0.6, 1.2, 3.6),
   },
   {
     id: "mozart",
     name: "모차르트 소나타",
     description: "모차르트 피아노 소나타 16번의 첫머리. 산뜻해요.",
     timbre: PIANO,
-    start: [
-      ["C5", 0, 1.0],
-      ["E5", 0.84, 0.6],
-      ["G5", 1.26, 0.6],
-      ["B4", 1.68, 0.8],
-      ["C5", 2.31, 0.25],
-      ["D5", 2.415, 0.25],
-      ["C5", 2.52, 2.2],
-    ],
-    end: [
-      ["A5", 0, 1.0],
-      ["G5", 0.84, 0.6],
-      ["C6", 1.26, 0.6],
-      ["G5", 1.68, 0.6],
-      ["F5", 2.1, 0.35],
-      ["E5", 2.31, 0.25],
-      ["F5", 2.415, 0.25],
-      ["E5", 2.52, 2.2],
-    ],
+    start: seq(`${MOZART_1} | ${MOZART_2}`, 0.105, 0.7, 2.4),
+    end: seq(`${MOZART_2} | ${MOZART_1}`, 0.105, 0.7, 2.4),
   },
 ];
 
@@ -383,8 +387,19 @@ export function pitchHz(name: string): number {
 /** 모든 음원의 가장 큰 소리를 이 값에 맞춘다 → 음원을 바꿔도 크기가 비슷하다 */
 const PEAK = 0.8;
 
-function renderMelody(sound: BellSound, kind: BellKind): Float32Array {
-  const notes = sound[kind];
+/**
+ * 가락을 repeat 번 잇는다. 다음 번은 맨 끝 음이 잦아들 즈음(끝 음 길이의 60%)에 시작한다 —
+ * 끝 음의 여운과 살짝 겹쳐서 끊긴 느낌이 없다.
+ */
+function repeated(once: Note[], repeat: number): Note[] {
+  if (repeat <= 1) return once;
+  const last = once.reduce((a, b) => (b[1] >= a[1] ? b : a));
+  const every = last[1] + Math.max(1.2, last[2] * 0.6);
+  return Array.from({ length: repeat }, (_, i) => after(i * every, once)).flat();
+}
+
+function renderMelody(sound: BellSound, kind: BellKind, repeat: number): Float32Array {
+  const notes = repeated(sound[kind], repeat);
   const { attack, partials, beat, tremolo } = sound.timbre;
   const total = Math.max(...notes.map(([, at, length]) => at + length)) + 0.05;
   const out = new Float32Array(Math.ceil(total * BELL_SAMPLE_RATE));
@@ -416,10 +431,10 @@ function renderMelody(sound: BellSound, kind: BellKind): Float32Array {
 
 /**
  * 종 하나의 파형(-1~1). 앞 BELL_PREROLL_SECONDS 초는 들리지 않는 낮은 소리(humLevel)이고 그 뒤에 가락이 나온다.
- * volume 0~1 은 가락에만 곱한다.
+ * volume 0~1 은 가락에만 곱한다. repeat 은 가락을 이어서 울리는 횟수(1~BELL_REPEAT_MAX).
  */
-export function renderBell(soundId: string, kind: BellKind, volume = 1, humLevel = 0): Float32Array {
-  const melody = renderMelody(bellSound(soundId), kind);
+export function renderBell(soundId: string, kind: BellKind, volume = 1, humLevel = 0, repeat = 1): Float32Array {
+  const melody = renderMelody(bellSound(soundId), kind, cleanBellRepeat(repeat));
   const lead = Math.round(BELL_PREROLL_SECONDS * BELL_SAMPLE_RATE);
   const out = new Float32Array(lead + melody.length);
   if (humLevel > 0) {

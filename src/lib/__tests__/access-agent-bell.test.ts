@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 // 시설 장비에서 도는 종소리 프로그램의 순수 함수들 (실행 진입점은 import 시 돌지 않는다)
@@ -11,6 +15,7 @@ import {
   nextBell,
   playCommand,
   playStartAt,
+  playTimeoutMs,
 } from "../../../public/access-agent/bell.mjs";
 
 const at = (iso: string) => Date.parse(iso);
@@ -130,6 +135,24 @@ describe("재생 명령", () => {
     expect(helperCommand("win32", null)!.at(-1)).not.toContain("PlayLooping()");
     // 종소리 프로그램이 강제로 꺼져도 혼자 남지 않게 부모가 사라지면 끝난다
     expect(helperCommand("win32", null, 4321)!.at(-1)).toContain("while (Get-Process -Id 4321 -ErrorAction SilentlyContinue)");
+  });
+
+  it("재생을 기다리는 시간은 WAV 길이에 맞춘다 — 길게 반복한 종이 중간에 끊기지 않는다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bell-test-"));
+    try {
+      const short = join(dir, "short.wav");
+      writeFileSync(short, chimeWav("start", 0.8, 0.003));
+      expect(playTimeoutMs(short)).toBe(20_000);
+      // 60초짜리 WAV (초당 44,100바이트)
+      const long = join(dir, "long.wav");
+      const wav = Buffer.alloc(44 + 44_100 * 60);
+      wav.writeUInt32LE(44_100, 28);
+      writeFileSync(long, wav);
+      expect(playTimeoutMs(long)).toBe(70_000);
+      expect(playTimeoutMs(join(dir, "없는 파일.wav"))).toBe(20_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("macOS 는 afplay, 리눅스는 aplay, SRM_BELL_PLAYER 를 주면 그 명령", () => {

@@ -240,6 +240,21 @@ const log = (...a) => {
   }
 };
 
+/**
+ * 재생이 끝나기를 기다려 주는 시간(ms) — WAV 길이에 10초를 더한다(짧아도 20초).
+ * 반복해서 길게 만든 종(1분쯤)이 중간에 끊기지 않게 한다. 길이를 못 읽으면 20초.
+ */
+export function playTimeoutMs(file) {
+  try {
+    const wav = readFileSync(file);
+    const byteRate = wav.readUInt32LE(28);
+    const seconds = byteRate > 0 ? (wav.length - 44) / byteRate : 0;
+    return Math.max(20_000, Math.round(seconds * 1000) + 10_000);
+  } catch {
+    return 20_000;
+  }
+}
+
 function run(command, timeoutMs) {
   return new Promise((done) => {
     let settled = false;
@@ -504,7 +519,7 @@ async function serve() {
   const play = (kind) => {
     const fresh = config?.soundVersion && config.soundVersion === downloadedVersion && existsSync(files[kind]);
     const file = fresh ? files[kind] : kind === "start" ? files.fallbackStart : files.fallbackEnd;
-    return run(playCommand(process.platform, file), 20_000);
+    return run(playCommand(process.platform, file), playTimeoutMs(file));
   };
   let lastAlive = 0;
   let lastOutputs = 0;
@@ -621,7 +636,7 @@ async function main() {
     checkFile = join(DIR, "check.wav");
     writeFileSync(checkFile, chimeWav("start", volume));
   }
-  const error = await run(playCommand(process.platform, checkFile), 20_000);
+  const error = await run(playCommand(process.platform, checkFile), playTimeoutMs(checkFile));
   console.log(error ? `소리를 내지 못했어요: ${error}` : "방금 시작종을 한 번 울렸어요. 스피커에서 들렸으면 준비가 끝난 거예요.");
   if (mode === "--check") {
     if (!config) console.log("아직 서버에서 설정을 받지 못했어요. 인터넷 연결을 확인해 주세요.");

@@ -13,7 +13,7 @@ import { bellsFor, isVacationDay, periodsFor, type Bell } from "@/lib/class-peri
 import { cn } from "@/lib/utils";
 
 import { hum, scheduleChime } from "./chime";
-import { SoundRow } from "./sound-select";
+import { RepeatRow, SoundRow } from "./sound-select";
 
 // 교시 종소리 — 스피커에 연결한 기기에서 이 화면을 켜 두면 교시 시작·끝에 종이 울린다.
 // 종 시각 계산과 소리는 모두 이 화면(브라우저) 안에서 한다 → 로그인이 풀리거나 서버가 새로 배포돼도 계속 울린다.
@@ -35,7 +35,15 @@ function kst(ms: number) {
 
 // ─── 설정 — 이 기기의 스피커에 맞춘 값이라 브라우저를 껐다 켜도 남아야 한다(localStorage) ───
 
-const DEFAULTS = { start: true, end: true, volume: 80, keepAwake: true, startSound: DEFAULT_BELL_SOUND, endSound: DEFAULT_BELL_SOUND };
+const DEFAULTS = {
+  start: true,
+  end: true,
+  volume: 80,
+  keepAwake: true,
+  startSound: DEFAULT_BELL_SOUND,
+  endSound: DEFAULT_BELL_SOUND,
+  repeat: 1,
+};
 type Settings = typeof DEFAULTS;
 
 const SETTINGS_KEY = "bell:settings";
@@ -179,7 +187,7 @@ export function BellBoard({ deviceOn = false }: { deviceOn?: boolean }) {
         const key = `${date} ${bell.time} ${bell.kind}`;
         if (scheduled.has(key)) continue;
         const sound = bell.kind === "start" ? settings.startSound : settings.endSound;
-        scheduled.set(key, scheduleChime(ctx, out, sound, bell.kind, ctx.currentTime + wait));
+        scheduled.set(key, scheduleChime(ctx, out, sound, bell.kind, ctx.currentTime + wait, settings.repeat));
       }
       // 지난 날짜의 예약 기록은 버린다 (이미 울린 것 — 화면을 몇 달 켜 둬도 쌓이지 않게)
       for (const key of scheduled.keys()) if (!key.startsWith(date)) scheduled.delete(key);
@@ -191,7 +199,7 @@ export function BellBoard({ deviceOn = false }: { deviceOn?: boolean }) {
       scheduled.forEach((cancel) => cancel());
       scheduled.clear();
     };
-  }, [armed, settings.start, settings.end, settings.startSound, settings.endSound]);
+  }, [armed, settings.start, settings.end, settings.startSound, settings.endSound, settings.repeat]);
 
   // 스피커 절전 방지 — 들리지 않는 소리를 계속 보낸다
   useEffect(() => {
@@ -336,8 +344,21 @@ export function BellBoard({ deviceOn = false }: { deviceOn?: boolean }) {
                 inputProps={{ "aria-label": "교시 끝 종" }}
               />
             </SettingRow>
-            <SoundRow kind="start" value={settings.startSound} volume={settings.volume} onChange={(id) => update({ startSound: id })} />
-            <SoundRow kind="end" value={settings.endSound} volume={settings.volume} onChange={(id) => update({ endSound: id })} />
+            <SoundRow
+              kind="start"
+              value={settings.startSound}
+              volume={settings.volume}
+              repeat={settings.repeat}
+              onChange={(id) => update({ startSound: id })}
+            />
+            <SoundRow
+              kind="end"
+              value={settings.endSound}
+              volume={settings.volume}
+              repeat={settings.repeat}
+              onChange={(id) => update({ endSound: id })}
+            />
+            <RepeatRow value={settings.repeat} onChange={(repeat) => update({ repeat })} />
             <SettingRow title="음량" description="스피커 음량은 스피커와 기기에서도 맞춰 주세요.">
               <input
                 type="range"
