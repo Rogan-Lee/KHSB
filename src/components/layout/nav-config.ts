@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   BarChart3,
+  BellRing,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -210,6 +211,8 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Building2,
     items: [
       { href: "/patrol", label: "순찰 관리", icon: ScanLine, show: isStaff },
+      // 교시 시작·끝 종 — 스피커에 연결한 기기에서 켜 두는 화면
+      { href: "/bell", label: "교시 종소리", icon: BellRing, show: isStaff },
       // 시설 와이파이 앱·사이트 차단 — 자습실 운영진 전체 (규칙 변경은 화면 안에서 원장급만)
       { href: "/access-control", label: "사용 통제", icon: ShieldBan, show: isStaff },
       { href: "/lunch", label: "점심 도시락", icon: Utensils, show: isStaff },
