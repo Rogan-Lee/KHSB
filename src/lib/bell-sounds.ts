@@ -407,14 +407,18 @@ function renderMelody(sound: BellSound, kind: BellKind, repeat: number): Float32
     const f = pitchHz(pitch);
     const from = Math.floor(at * BELL_SAMPLE_RATE);
     const count = Math.floor(length * BELL_SAMPLE_RATE);
+    // 배음마다 -60dB 까지 줄어드는 곡선. 높은 배음은 더 빨리 사라진다.
+    // 표본마다 같은 비율을 곱해 간다(exp 를 표본마다 부르지 않아 긴 종도 금방 만든다)
+    const envs = partials.map(([, level]) => level);
+    const decays = partials.map(([, , fade = 1]) => Math.exp((-6.9 * fade) / (length * BELL_SAMPLE_RATE)));
     for (let i = 0; i < count && from + i < out.length; i++) {
       const t = i / BELL_SAMPLE_RATE;
       let v = 0;
-      for (const [ratio, level, fade = 1] of partials) {
-        // -60dB 까지 줄어드는 곡선. 높은 배음은 더 빨리 사라진다
-        const env = Math.exp((-6.9 * t * fade) / length);
-        v += level * env * Math.sin(2 * Math.PI * f * ratio * t);
-        if (beat && ratio === 1) v += 0.5 * level * env * Math.sin(2 * Math.PI * (f + beat) * t);
+      for (let p = 0; p < partials.length; p++) {
+        const ratio = partials[p][0];
+        v += envs[p] * Math.sin(2 * Math.PI * f * ratio * t);
+        if (beat && ratio === 1) v += 0.5 * envs[p] * Math.sin(2 * Math.PI * (f + beat) * t);
+        envs[p] *= decays[p];
       }
       // 딱 하고 튀지 않게 차오르고, 끝은 0 으로 닫는다
       const rise = Math.min(1, t / attack);

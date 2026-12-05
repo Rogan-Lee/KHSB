@@ -19,6 +19,15 @@ const peak = (xs: Float32Array, from = 0, to = xs.length) => {
   return m;
 };
 
+// 한 번 울리는 파형(앞의 낮은 소리 0.003) — 음원마다 한 번만 만들어 여러 테스트가 같이 쓴다
+const made = new Map<string, Float32Array>();
+const pcmOf = (id: string, kind: "start" | "end") => {
+  const key = `${id}/${kind}`;
+  let pcm = made.get(key);
+  if (!pcm) made.set(key, (pcm = renderBell(id, kind, 1, 0.003)));
+  return pcm;
+};
+
 describe("종소리 음원", () => {
   it("음이름을 주파수로 바꾼다", () => {
     expect(pitchHz("A4")).toBeCloseTo(440, 5);
@@ -42,7 +51,7 @@ describe("종소리 음원", () => {
   it.each(BELL_SOUNDS.flatMap((s) => [[s.id, "start"] as const, [s.id, "end"] as const]))(
     "%s %s: 길이·크기가 알맞고 찢어지지 않으며 조용히 시작하고 끝난다",
     (id, kind) => {
-      const pcm = renderBell(id, kind, 1, 0.003);
+      const pcm = pcmOf(id, kind);
       const lead = BELL_PREROLL_SECONDS * BELL_SAMPLE_RATE;
       const melodySeconds = (pcm.length - lead) / BELL_SAMPLE_RATE;
       expect(melodySeconds).toBeGreaterThan(6); // 너무 짧으면 못 듣고 지나간다
@@ -61,8 +70,8 @@ describe("종소리 음원", () => {
     expect(peak(renderBell("soft", "start", 0, 0))).toBe(0);
     expect(peak(renderBell("soft", "start", 0.5, 0), lead)).toBeCloseTo(0.4, 2);
     for (const s of BELL_SOUNDS) {
-      const a = renderBell(s.id, "start");
-      const b = renderBell(s.id, "end");
+      const a = pcmOf(s.id, "start");
+      const b = pcmOf(s.id, "end");
       expect(a.length !== b.length || a.some((v, i) => v !== b[i])).toBe(true);
     }
   });
@@ -83,7 +92,7 @@ describe("종소리 음원", () => {
 
   it("가장 긴 음원을 끝까지 반복해도 1분 남짓이다", () => {
     const lead = BELL_PREROLL_SECONDS * BELL_SAMPLE_RATE;
-    const clips = BELL_SOUNDS.flatMap((s) => (["start", "end"] as const).map((kind) => ({ id: s.id, kind, samples: renderBell(s.id, kind).length })));
+    const clips = BELL_SOUNDS.flatMap((s) => (["start", "end"] as const).map((kind) => ({ id: s.id, kind, samples: pcmOf(s.id, kind).length })));
     const longest = clips.sort((a, b) => b.samples - a.samples).slice(0, 3);
     for (const { id, kind } of longest) {
       const seconds = (renderBell(id, kind, 1, 0, BELL_REPEAT_MAX).length - lead) / BELL_SAMPLE_RATE;
