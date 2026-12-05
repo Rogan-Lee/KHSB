@@ -47,6 +47,7 @@ landing/              # 강한선배 정적 랜딩 (www.kanghanseonbae.com)
 - **Cron API:** `/api/cron/*` routes는 `Authorization: Bearer ${CRON_SECRET}` 필수
 - **사용 통제(앱·사이트 차단):** 정책 계산·AdGuard 규칙 변환은 `src/lib/access-control/`(순수 함수). 시설 장비는 `/api/access-agent/*` 로 정책을 받아 가며 `Authorization: Bearer <장비 토큰>` 으로 인증. 정책에 영향을 주는 변경 뒤에는 `bumpAccessRev()` 호출
 - **revalidatePath:** mutation 후 반드시 호출
+- **UI 검증:** UI 수정 후엔 `ui-check` 스킬 실행. `.claude/state/ui-check.json` 기록이 없으면 완료 아님 (SEED 컴포넌트·토큰이 최우선, 규칙은 `.claude/rules/mobile-ui.md`)
 
 ## Language
 
@@ -82,3 +83,22 @@ landing/              # 강한선배 정적 랜딩 (www.kanghanseonbae.com)
 - 환경변수(DATABASE_URL, CRON_SECRET 등)를 클라이언트 코드에 노출
 - **공개 저장소**: 비밀값(DB URL·키·비밀번호·초대 코드), 실명·연락처 등 개인정보, 운영 데이터·리포트를 커밋 (스크립트는 환경변수로 받기)
 - `"use server"` 파일에 인증 없는 export 두기 (모든 export 는 공개 엔드포인트) · (dashboard) page 에서 layout 권한 검사에만 의존하기 (`requireDashboardSession` 사용)
+
+## Skill routing
+
+When the user's request matches an available skill, invoke it via the Skill tool. Route only to skills in the session's available-skills list; answer directly for quick questions or small scoped edits.
+
+Key routing rules:
+- Product ideas/brainstorming → invoke /office-hours
+- Strategy/scope → invoke /plan-ceo-review
+- Architecture → invoke /plan-eng-review
+- Design system/plan review → invoke /design-consultation or /plan-design-review
+- Full review pipeline → invoke /autoplan
+- Bugs/errors → invoke /investigate, unless one read-only check confirms the cause and a narrow fix (then fix it and run the focused test)
+- QA/testing site behavior → invoke /qa or /qa-only
+- Code review/diff check → invoke /review
+- Visual polish → invoke /design-review
+- Ship/deploy/PR → invoke /ship or /land-and-deploy
+- Save progress → invoke /context-save
+- Resume context → invoke /context-restore
+- Author a backlog-ready spec/issue → invoke /spec
