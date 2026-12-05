@@ -49,6 +49,7 @@ const STATIC_ROUTES = new Set([
   '/(parent)/exams',
   '/(parent)/inquiries',
   '/(parent)/notices',
+  '/(parent)/requests',
   '/(parent)/tuition',
   '/(parent)/vocab-deferral',
 ]);

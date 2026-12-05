@@ -6,6 +6,18 @@ import { mutateMobileApi, type MobileAttachment } from '@/lib/mobile-api';
 export type FamilyAudience = 'parent' | 'student' | 'staff';
 export type FamilySenderKind = 'STUDENT' | 'PARENT' | 'STAFF' | 'SYSTEM';
 
+/** 자동 안내 카드 — 서버 src/lib/family-notice.ts 의 FamilyNoticeCard 와 같은 모양 */
+export type FamilyNoticeCard = {
+  /** compact = 아이콘과 두 줄 (입퇴실), banner = 머리띠 + 항목 + 버튼 */
+  layout: 'compact' | 'banner';
+  icon: 'enter' | 'leave' | 'return' | 'merit' | 'demerit' | 'report' | 'approved' | 'rejected';
+  title: string;
+  body: string;
+  rows: { label: string; value: string }[];
+  /** 학부모에게만 온다 — 누르면 여는 화면 */
+  action: { label: string; url: string } | null;
+};
+
 export type FamilyChatMessage = {
   id: string;
   mine: boolean;
@@ -15,6 +27,8 @@ export type FamilyChatMessage = {
   /** "어머니", "김민수 멘토", "홍길동", "자동 알림" */
   senderName: string;
   content: string;
+  /** 자동 안내면 글 대신 카드로 그린다 */
+  card?: FamilyNoticeCard | null;
   attachments: MobileAttachment[];
   createdAt: string;
 };

@@ -26,6 +26,7 @@ import {
   ShieldBan,
   Smartphone,
   Star,
+  Target,
   TrendingUp,
   UserCog,
   UserPlus,
@@ -166,6 +167,17 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/consultations", label: "면담 관리", icon: FileText, feature: "consultations" },
+      {
+        href: "/admission",
+        label: "입시 진단",
+        icon: Target,
+        // 입시 자료·진단서는 원장급만 (src/actions/admission.ts 의 staff() 와 같음)
+        show: isFullAccess,
+        tabs: [
+          { href: "/admission", label: "진단서" },
+          { href: "/admission/materials", label: "입시 자료" },
+        ],
+      },
       {
         href: "/assignments",
         label: "과제",
