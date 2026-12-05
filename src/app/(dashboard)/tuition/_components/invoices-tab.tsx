@@ -17,18 +17,15 @@ import { ConfirmDialog } from "@/components/backoffice/confirm-dialog";
 import {
   exportTuitionCsv,
   getTuitionBillLink,
-  sendTuitionBillTalk,
   sendTuitionReminders,
   type TuitionReminderResult,
-  type TuitionTalkResult,
 } from "@/actions/tuition";
 import type { AdminInvoiceRow } from "@/lib/tuition/admin-data";
-import type { TuitionProviderInfo } from "@/lib/tuition/provider-info";
 import { NOTICE_KIND_LABEL, won } from "@/lib/tuition/format";
 import { cn } from "@/lib/utils";
 import { formatYearMonth } from "@/lib/online/month";
 import { ReminderResultDialog } from "./reminder-result-dialog";
-import { TalkResultDialog } from "./talk-result-dialog";
+import type { TalkScope } from "./tuition-admin";
 import {
   callTuition,
   copyText,
@@ -90,18 +87,18 @@ export function InvoicesTab({
   invoices,
   upcomingInvoices,
   fullAccess,
-  provider,
   ym,
   onOpenInvoice,
+  onSendTalk,
 }: {
   invoices: AdminInvoiceRow[];
   upcomingInvoices: AdminInvoiceRow[];
   fullAccess: boolean;
-  /** 연결된 결제사 — null 이면 온라인 결제 없음. 알림톡 청구서는 결제사가 보내 줄 수 있을 때만 */
-  provider: TuitionProviderInfo | null;
   /** 조회 중인 달 (YYYY-MM) — 엑셀 내보내기 대상 */
   ym: string;
   onOpenInvoice: (invoiceId: string) => void;
+  /** 알림톡 청구서 보내기 창을 연다. 원장급이 아니거나 결제사가 알림톡을 보내 줄 수 없으면 없다 */
+  onSendTalk?: (scope: TalkScope) => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -110,8 +107,6 @@ export function InvoicesTab({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [exporting, startExport] = useTransition();
-  const [talkConfirmOpen, setTalkConfirmOpen] = useState(false);
-  const [talk, setTalk] = useState<{ results: TuitionTalkResult[]; requested: number } | null>(null);
   const [reminder, setReminder] = useState<{ results: TuitionReminderResult[]; requested: number } | null>(null);
 
   const counts = useMemo(() => {
@@ -131,6 +126,8 @@ export function InvoicesTab({
   const selectable = rows.filter((row) => row.status === "REQUESTED");
   const targets = invoices.filter((row) => row.status === "REQUESTED" && selected.has(row.id));
   const overdueTargets = targets.filter((row) => row.displayStatus === "OVERDUE");
+  // 고르지 않고 누르면 이 달 목록의 납부 전 청구서 전부가 알림톡 후보다 (필터·검색과 무관)
+  const openRows = invoices.filter((row) => row.status === "REQUESTED" && (row.inMonth || row.carriedOver));
   const allSelected = selectable.length > 0 && selectable.every((row) => selected.has(row.id));
 
   const noticeTextById = useMemo(() => new Map(invoices.map((row) => [row.id, row.noticeText])), [invoices]);
@@ -170,23 +167,6 @@ export function InvoicesTab({
         setSelected(new Set());
         router.refresh();
       }
-    });
-  }
-
-  const canTalk = fullAccess && !!provider?.canNotify;
-
-  function sendTalk() {
-    const ids = targets.map((row) => row.id);
-    startTransition(async () => {
-      const res = await callTuition(() => sendTuitionBillTalk(ids));
-      setTalkConfirmOpen(false);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      setTalk({ results: res.data.results, requested: ids.length });
-      setSelected(new Set());
-      router.refresh();
     });
   }
 
@@ -231,7 +211,7 @@ export function InvoicesTab({
           className="sm:w-56"
         />
         {fullAccess && (
-          <div className="ml-auto flex items-center gap-x3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x3">
             {targets.length > 0 && (
               <span className="t4-medium tabular-nums text-fg-neutral-muted">{targets.length}건 선택됨</span>
             )}
@@ -243,15 +223,24 @@ export function InvoicesTab({
               <Send />
               미납 안내 발송
             </Button>
-            {canTalk && (
+            {onSendTalk && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setTalkConfirmOpen(true)}
-                disabled={pending || targets.length === 0}
+                onClick={() =>
+                  targets.length > 0
+                    ? onSendTalk({
+                        ids: targets.map((row) => row.id),
+                        label: "선택한 청구서",
+                        pickedByHand: true,
+                        onSent: () => setSelected(new Set()),
+                      })
+                    : onSendTalk({ ids: openRows.map((row) => row.id), label: "납부 전 청구서" })
+                }
+                disabled={pending || openRows.length === 0}
               >
                 <MessageSquareText />
-                알림톡 청구서 발송
+                {targets.length > 0 ? `선택 ${targets.length}건 알림톡 보내기` : "알림톡 한 번에 보내기"}
               </Button>
             )}
           </div>
@@ -345,21 +334,6 @@ export function InvoicesTab({
         pending={pending}
         onConfirm={sendReminders}
       />
-
-      {canTalk && (
-        <ConfirmDialog
-          open={talkConfirmOpen}
-          onOpenChange={setTalkConfirmOpen}
-          title={`${targets.length}건에 알림톡 청구서를 보낼까요?`}
-          description={`${provider?.label ?? "결제사"}에서 선택한 청구서의 학부모 휴대폰으로 카카오 알림톡 청구서를 보내요. 보낼 때마다 쌤포인트가 차감돼요. 결제 요청 상태인 청구서만 보낼 수 있어요.`}
-          confirmLabel="알림톡 보내기"
-          pendingLabel="보내는 중…"
-          pending={pending}
-          onConfirm={sendTalk}
-        />
-      )}
-
-      {talk && <TalkResultDialog results={talk.results} requestedCount={talk.requested} onClose={() => setTalk(null)} />}
 
       {reminder && (
         <ReminderResultDialog
@@ -492,7 +466,12 @@ function InvoiceRow({
             </p>
           </div>
         ) : (
-          <span className="text-fg-placeholder">—</span>
+          !row.talk?.sentAt && <span className="text-fg-placeholder">—</span>
+        )}
+        {row.talk?.sentAt && (
+          <p className="mt-x0_5 whitespace-nowrap t3-regular text-fg-neutral-subtle">
+            알림톡 {shortDate(row.talk.sentAt)} 발송
+          </p>
         )}
         {/* 링크는 아직 받지 못한 청구서에만 — 납부·취소된 청구서는 상세에서 복사할 수 있다 */}
         {row.status === "REQUESTED" && (

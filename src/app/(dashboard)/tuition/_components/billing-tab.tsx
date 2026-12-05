@@ -110,6 +110,7 @@ export function BillingTab({
   autoIssueLeadDays,
   prepayMonths,
   onOpenInvoice,
+  onIssued,
 }: {
   targets: AdminBillingTarget[];
   ahead: AdminBillingTarget[];
@@ -123,6 +124,8 @@ export function BillingTab({
   /** 세 달 선등록 개월 수 — 개월 수를 이만큼 고르면 할인 금액으로 바꾼다 */
   prepayMonths: number;
   onOpenInvoice: (invoiceId: string) => void;
+  /** 발행이 끝난 뒤 알림톡 청구서 보내기 창을 연다. 결제사가 알림톡을 보내 줄 수 없으면 없다 */
+  onIssued?: (invoiceIds: string[]) => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -256,6 +259,9 @@ export function BillingTab({
       }
       if (res.data.failed > 0) toast.error(`${res.data.failed}건은 발행하지 못했어요. 목록에서 사유를 확인해 주세요`);
       router.refresh();
+      // 앱 알림을 못 받는 학부모가 많다 — 방금 발행한 청구서를 바로 알림톡으로 보낼 수 있게 창을 연다
+      const issuedInvoiceIds = res.data.results.flatMap((r) => (r.ok && r.invoiceId ? [r.invoiceId] : []));
+      if (issuedInvoiceIds.length > 0) onIssued?.(issuedInvoiceIds);
     });
   }
 
@@ -578,7 +584,7 @@ export function BillingTab({
         title={`${chosen.length}명에게 청구서를 발행할까요?`}
         description={`합계 ${won(total)}\n${
           notify ? "발행하면 학부모 앱으로 청구 안내가 가요." : "학부모 앱 알림은 보내지 않아요."
-        }${extraItems.length > 0 ? ` 추가 항목 ${extraItems.length}건이 모든 청구서에 함께 붙어요.` : ""} 금액과 납부 기한을 다시 확인해 주세요.`}
+        }${onIssued ? " 발행이 끝나면 앱 알림을 못 받는 학부모에게 알림톡 청구서를 보낼 수 있어요." : ""}${extraItems.length > 0 ? ` 추가 항목 ${extraItems.length}건이 모든 청구서에 함께 붙어요.` : ""} 금액과 납부 기한을 다시 확인해 주세요.`}
         confirmLabel="발행"
         pendingLabel="발행 중…"
         pending={pending}
