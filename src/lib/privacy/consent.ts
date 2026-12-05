@@ -1,7 +1,7 @@
 import { todayKST } from "@/lib/utils";
 
 /** 동의받는 문구의 버전 = 개인정보 처리방침 시행일. 문구를 바꾸면 함께 올린다 */
-export const CONSENT_DOC_VERSION = "2026-12-01";
+export const CONSENT_DOC_VERSION = "2026-12-05";
 
 export const PRIVACY_URL = "https://www.kanghanseonbae.com/privacy.html";
 export const TERMS_URL = "https://www.kanghanseonbae.com/terms.html";
