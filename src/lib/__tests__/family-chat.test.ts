@@ -4,7 +4,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: vi.fn((ops: unknown[]) => Promise.all(ops)),
     familyChat: { findUnique: vi.fn(), update: vi.fn() },
-    familyChatMessage: { create: vi.fn(), findMany: vi.fn() },
+    familyChatMessage: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn() },
     familyChatRead: { findUnique: vi.fn(), upsert: vi.fn() },
     parentLink: { findUnique: vi.fn() },
     student: { findUnique: vi.fn() },
@@ -15,10 +15,18 @@ vi.mock("@/lib/mobile-push", () => ({ sendMobilePush: vi.fn() }));
 vi.mock("@/lib/safety", () => ({ getBlockedKeys: vi.fn() }));
 vi.mock("@/lib/slack", () => ({ notifySlack: vi.fn() }));
 vi.mock("@vercel/blob", () => ({ del: vi.fn() }));
+vi.mock("@/lib/inquiry-reply-ai", () => ({ draftInquiryReply: vi.fn(), getInquiryAiSettings: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { getBlockedKeys } from "@/lib/safety";
-import { getFamilyThread, parentDisplayName, postFamilySystemMessage, sendFamilyMessage } from "@/lib/family-chat";
+import {
+  autoReplyFamilyMessage,
+  getFamilyThread,
+  parentDisplayName,
+  postFamilySystemMessage,
+  sendFamilyMessage,
+} from "@/lib/family-chat";
+import { draftInquiryReply, getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 
 const chat = { id: "fc-1", studentId: "s-1", lastMessageAt: null, familyMessageAt: null, staffReadAt: null };
 
@@ -147,4 +155,50 @@ describe("postFamilySystemMessage", () => {
 it("parentDisplayName maps relation shorthand", () => {
   expect(parentDisplayName("부", "김OO")).toBe("아버지");
   expect(parentDisplayName(null, "김OO")).toBe("김OO");
+});
+
+describe("autoReplyFamilyMessage", () => {
+  const on = { enabled: true, autoReply: true, guide: "주말 09:00~22:00" };
+  // findMany 는 최신순으로 돌려준다
+  const ask = (id: string) => ({ id, senderKind: "PARENT", content: "주말에는 몇 시까지 하나요?" });
+
+  beforeEach(() => {
+    vi.mocked(getInquiryAiSettings).mockResolvedValue(on);
+    vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValue([ask("q-1")] as never);
+    vi.mocked(prisma.familyChatMessage.count).mockResolvedValue(0);
+    vi.mocked(prisma.familyChatMessage.findFirst).mockResolvedValue({ id: "q-1" } as never);
+    vi.mocked(draftInquiryReply).mockResolvedValue({ reply: "주말은 22시까지 열어요.", auto: true });
+  });
+
+  it("단순 질문이면 AI 안내 이름으로 답하고 운영진 미확인은 그대로 둔다", async () => {
+    await autoReplyFamilyMessage("s-1", "q-1");
+
+    expect(vi.mocked(prisma.familyChatMessage.create).mock.calls[0][0].data).toMatchObject({
+      senderKind: "STAFF",
+      senderName: "AI 안내",
+      content: "주말은 22시까지 열어요.",
+    });
+    expect(vi.mocked(prisma.familyChat.update).mock.calls[0][0].data).not.toHaveProperty("staffReadAt");
+  });
+
+  it("꺼져 있거나, 운영진이 봐야 하는 글이거나, 그사이 새 글이 왔으면 답하지 않는다", async () => {
+    vi.mocked(getInquiryAiSettings).mockResolvedValueOnce({ ...on, autoReply: false });
+    await autoReplyFamilyMessage("s-1", "q-1");
+    expect(draftInquiryReply).not.toHaveBeenCalled();
+
+    vi.mocked(draftInquiryReply).mockResolvedValueOnce({ reply: "확인 후 안내드리겠습니다.", auto: false });
+    await autoReplyFamilyMessage("s-1", "q-1");
+
+    vi.mocked(prisma.familyChatMessage.findFirst).mockResolvedValueOnce({ id: "staff-1" } as never);
+    await autoReplyFamilyMessage("s-1", "q-1");
+
+    // 운영진이 이미 답한 뒤라 답할 글이 없다
+    vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValueOnce([
+      { id: "a-1", senderKind: "STAFF", content: "22시까지예요" },
+      ask("q-1"),
+    ] as never);
+    await autoReplyFamilyMessage("s-1", "q-1");
+
+    expect(prisma.familyChatMessage.create).not.toHaveBeenCalled();
+  });
 });

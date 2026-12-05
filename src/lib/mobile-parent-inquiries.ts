@@ -8,6 +8,7 @@ import {
   createOnlineParentFeedback,
   validateParentFeedbackContent,
 } from "@/lib/online/parent-feedback";
+import { replierLabel } from "@/lib/parent-inquiry-reply";
 import { prisma } from "@/lib/prisma";
 
 // 학부모 앱 — 원장님께 문의. 운영진이 쓰는 학생별 소통 기록(Communication, PARENT_REQUEST)에
@@ -85,6 +86,9 @@ export async function listParentInquiries(
       isChecked: true,
       checkedAt: true,
       channel: true,
+      reply: true,
+      repliedAt: true,
+      repliedByName: true,
       // 이 요청으로 학생에게 보낸 지시 — 학부모는 문장을 그대로 본다 (원장 결정 2026-11-16)
       instructions: {
         where: { sentAt: { not: null } },
@@ -107,6 +111,10 @@ export async function listParentInquiries(
         checkedAt: r.checkedAt?.toISOString() ?? null,
         /** 운영진이 대신 등록한 요청이면 받은 경로("카카오톡"·"문자"·"전화") — 앱에서 직접 쓴 글은 null */
         channel: channelLabel(r.channel),
+        /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (직원 이름은 내보내지 않는다) */
+        reply: r.reply
+          ? { content: r.reply, repliedAt: r.repliedAt?.toISOString() ?? null, by: replierLabel(r.repliedByName) }
+          : null,
         instructions: r.instructions.map((i) => ({
           content: i.content,
           sentAt: i.sentAt!.toISOString(),

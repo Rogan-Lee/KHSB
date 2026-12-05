@@ -29,6 +29,13 @@ describe("guidance progress", () => {
     expect(steps[1].note).toContain("따로 전달한 내용은 없어요");
   });
 
+  it("shows a staff or AI reply as its own step right after the request", () => {
+    const reply = { content: "이번 주부터 그렇게 지도하겠습니다.", repliedAt: "2026-12-01T02:30:00.000Z", by: "운영진" };
+    const steps = guidanceSteps({ ...base, checked: true, checkedAt: reply.repliedAt, reply, instructions: [sent] });
+    expect(steps.map((s) => s.title)).toEqual(["요청 접수", "운영진 답장", "학생에게 전달", "학생 확인", "이후 경과"]);
+    expect(steps[1]).toMatchObject({ done: true, at: reply.repliedAt, quote: reply.content });
+  });
+
   it("follows one delivery from sent to acked to result", () => {
     const delivered = { ...base, checked: true, instructions: [sent] };
     expect(guidanceStatus(delivered)).toBe("sent");

@@ -5,6 +5,7 @@ import { after } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { MobileApiError } from "@/lib/mobile-auth";
+import { draftParentInquiryReply, replyToParentInquiry } from "@/lib/parent-inquiry-reply";
 import { isAnyStaff } from "@/lib/roles";
 import {
   ackInstruction,
@@ -130,6 +131,27 @@ export async function recordParentReplyAction(input: { id: string; text: string 
     revalidatePath("/instructions");
     revalidatePath(`/students/${item.student.id}`);
     return item;
+  });
+}
+
+/** 학부모 문의에 답장 — 저장·확인 처리 뒤 학부모 앱에 알린다 */
+export async function replyParentInquiryAction(input: { requestId: string; content: string }) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const { studentId } = await replyToParentInquiry(staff, input);
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${studentId}`);
+    revalidatePath("/attendance");
+  });
+}
+
+/** 학부모 문의 답장 초안 (AI) — 고쳐서 보내는 용도라 저장하지 않는다 */
+export async function draftParentInquiryReplyAction(requestId: string) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const reply = await draftParentInquiryReply(requestId, staff.id);
+    if (!reply) throw new MobileApiError("초안을 만들지 못했어요. 직접 적어 주세요", 422);
+    return reply;
   });
 }
 

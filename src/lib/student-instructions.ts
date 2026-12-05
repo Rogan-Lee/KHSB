@@ -23,6 +23,7 @@ import {
 import { MobileApiError } from "@/lib/mobile-auth";
 import { notifyAssignedStaffOfParentRequest, runAfterResponse, sendMobilePush } from "@/lib/mobile-push";
 import { parseMobileBody } from "@/lib/mobile-parent-services";
+import { autoReplyParentInquiry } from "@/lib/parent-inquiry-reply";
 import { prisma } from "@/lib/prisma";
 import { crossesDemoWall, demoWall } from "@/lib/student-filters";
 import { INSTRUCTION_MAX_LEN, mentionsParent } from "@/lib/student-instruction-rules";
@@ -199,6 +200,9 @@ export async function getInstructionInbox() {
         createdByName: true,
         requesterId: true,
         channel: true,
+        reply: true,
+        repliedAt: true,
+        repliedByName: true,
         student: { select: { id: true, name: true, grade: true } },
         instructions: {
           where: { sentAt: null },
@@ -228,6 +232,10 @@ export async function getInstructionInbox() {
       channel: r.channel,
       /** 요청한 학부모가 앱 알림을 받는지 — false 면 보낸 뒤 답장을 복사해 직접 보낸다 */
       parentInApp: inApp.has(parentKey(r, r.student.id)),
+      /** 학부모가 앱으로 직접 보낸 문의만 답장할 수 있다 (운영진이 대신 적은 요청은 앱 답장이 갈 곳이 없다) */
+      canReply: !r.requesterId && inApp.has(parentKey(r, r.student.id)),
+      /** 이미 나간 답장 — byName 이 "AI 안내" 면 자동 답장 */
+      reply: r.reply ? { content: r.reply, at: r.repliedAt?.toISOString() ?? null, byName: r.repliedByName ?? "운영진" } : null,
     })),
     sent: sent.map((r) => toStaffView(r, inApp)),
   };
@@ -706,7 +714,11 @@ export async function afterParentRequestCreated(requestId: string) {
       select: { type: true, studentId: true, content: true, student: { select: { name: true } } },
     });
     if (request?.type !== "PARENT_REQUEST") return;
-    const draft = await draftInstructionFromRequest(requestId).catch(() => null);
+    // 단순 문의면 AI 가 먼저 답해 둔다 — 확인 처리는 안 하므로 운영진 알림·받은함은 그대로다
+    const [draft] = await Promise.all([
+      draftInstructionFromRequest(requestId).catch(() => null),
+      autoReplyParentInquiry(requestId),
+    ]);
     await notifyAssignedStaffOfParentRequest({
       studentId: request.studentId,
       studentName: request.student.name,

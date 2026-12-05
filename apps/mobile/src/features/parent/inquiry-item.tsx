@@ -6,12 +6,14 @@ import type { ParentInquiry } from '@/lib/api/parent-services';
 
 import { kstDateTimeLabel, kstRelativeLabel } from './notice-format';
 
-/** 보낸 문의 한 건 — 종류 · 확인 상태 · 내용(길면 눌러서 펼치기) · 보낸 시각 · 학생에게 전달한 지시 */
+/** 보낸 문의 한 건 — 종류 · 확인 상태 · 내용(길면 눌러서 펼치기) · 보낸 시각 · 받은 답장 · 학생에게 전달한 지시 */
 export function InquiryItem({ item }: { item: ParentInquiry }) {
   const [open, setOpen] = useState(false);
   const long = item.content.length > 90 || item.content.split('\n').length > 3;
   const sent = item.instructions ?? [];
-  const status = sent.length > 0 ? '전달 완료' : item.checked ? '확인됨' : '확인 대기';
+  const reply = item.reply;
+  // AI 안내 답장은 운영진 확인 전에도 온다 — 답이 보이는데 "확인 대기"로 읽히지 않게
+  const status = sent.length > 0 ? '전달 완료' : reply ? '답장 완료' : item.checked ? '확인됨' : '확인 대기';
 
   return (
     <Press
@@ -20,12 +22,12 @@ export function InquiryItem({ item }: { item: ParentInquiry }) {
       scale={0}
       pressedBg={long}
       accessibilityRole={long ? 'button' : 'text'}
-      accessibilityLabel={`${item.kindLabel} 문의, ${status}, ${item.content}`}
+      accessibilityLabel={`${item.kindLabel} 문의, ${status}, ${item.content}${reply ? `, ${reply.by} 답장, ${reply.content}` : ''}`}
       accessibilityHint={long ? (open ? '눌러서 접기' : '눌러서 전체 보기') : undefined}
       style={s.item}>
       <View style={s.meta}>
         <Badge tone="gray">{item.kindLabel}</Badge>
-        <Badge tone={sent.length > 0 || item.checked ? 'ok' : 'warn'}>{status}</Badge>
+        <Badge tone={status === '확인 대기' ? 'warn' : 'ok'}>{status}</Badge>
         <Text variant="t3-regular" color="neutralSubtle" tabular style={{ marginLeft: 'auto' }}>
           {kstRelativeLabel(item.createdAt)}
         </Text>
@@ -42,6 +44,21 @@ export function InquiryItem({ item }: { item: ParentInquiry }) {
         <Text variant="t3-regular" color="neutralSubtle" tabular>
           {kstDateTimeLabel(item.checkedAt)}에 확인했어요
         </Text>
+      )}
+      {reply && (
+        <View style={s.sent}>
+          <View style={s.meta}>
+            <Text variant="t3-bold" color="neutralMuted">
+              {reply.by} 답장
+            </Text>
+            {reply.repliedAt && (
+              <Text variant="t3-regular" color="neutralSubtle" tabular style={{ marginLeft: 'auto' }}>
+                {kstRelativeLabel(reply.repliedAt)}
+              </Text>
+            )}
+          </View>
+          <Text variant="t4-regular">{reply.content}</Text>
+        </View>
       )}
       {sent.length > 0 && (
         <View style={s.sent}>

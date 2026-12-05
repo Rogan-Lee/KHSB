@@ -8,6 +8,8 @@ export type GuidanceLike = {
   checked: boolean;
   checkedAt: string | null;
   channel?: string | null;
+  /** 운영진·AI 안내가 앱으로 남긴 답장 (문의 답장과 같은 것) */
+  reply?: { content: string; repliedAt: string | null; by: string } | null;
   instructions?: {
     content: string;
     sentAt: string;
@@ -57,6 +59,11 @@ export function guidanceSteps(item: GuidanceLike): GuidanceStep[] {
       note: item.channel ? `${item.channel}${ro(item.channel)} 주신 요청` : undefined,
     },
   ];
+
+  // 학생에게 전달하기 전·후로 선생님이 학부모에게 남긴 말
+  if (item.reply) {
+    steps.push({ title: `${item.reply.by} 답장`, done: true, at: item.reply.repliedAt, quote: item.reply.content });
+  }
 
   if (sent.length === 0) {
     if (item.checked) {

@@ -10,6 +10,7 @@ import type { MentoringPhotoTag } from "@/generated/prisma";
 import { todayKST, nowKSTTimeString } from "@/lib/utils";
 import { isFullAccess, requireAnyStaff, requireStaff } from "@/lib/roles";
 import { ensureAutoFolder } from "@/actions/photos";
+import { deleteAudioOfMentorings } from "@/lib/mentoring-recording-server";
 
 const mentoringSchema = z.object({
   studentId: z.string(),
@@ -479,6 +480,7 @@ export async function deleteMentoring(id: string) {
 
   requireStaff(session.user.role);
 
+  await deleteAudioOfMentorings([id]);
   await prisma.mentoring.delete({ where: { id } });
   revalidatePath("/mentoring");
 }
@@ -490,6 +492,7 @@ export async function bulkDeleteMentorings(ids: string[]) {
   // DIRECTOR/ADMIN만 일괄 삭제 가능
   requireStaff(session.user.role);
 
+  await deleteAudioOfMentorings(ids);
   await prisma.mentoring.deleteMany({ where: { id: { in: ids } } });
   revalidatePath("/mentoring");
 }
