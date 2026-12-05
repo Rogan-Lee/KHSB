@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Badge, color, Press, radius, space, Text } from '@/design';
+import { Avatar, Badge, color, MASCOT, Press, radius, space, Text } from '@/design';
 import type { ParentInquiry } from '@/lib/api/parent-services';
 
 import { kstDateTimeLabel, kstRelativeLabel } from './notice-format';
@@ -48,6 +48,7 @@ export function InquiryItem({ item }: { item: ParentInquiry }) {
       {reply && (
         <View style={s.sent}>
           <View style={s.meta}>
+            {reply.ai && <Avatar name={reply.by} size={20} image={MASCOT} />}
             <Text variant="t3-bold" color="neutralMuted">
               {reply.by} 답장
             </Text>

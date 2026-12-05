@@ -37,6 +37,7 @@ export function ChatBubble({
   authorLabel,
   variant = "default",
   card,
+  avatar,
 }: {
   message: ChatMessageView;
   viewer: "STUDENT" | "STAFF";
@@ -47,6 +48,8 @@ export function ChatBubble({
   variant?: "default" | "portal";
   /** 글 말풍선 대신 그릴 것 (가족 톡방 자동 안내 카드). 직원 화면에서만 쓴다 */
   card?: ReactNode;
+  /** 이름 첫 글자 대신 그릴 아바타 (가족 톡방 캐릭터). 직원 화면에서만 쓴다 */
+  avatar?: ReactNode;
 }) {
   const isMine = message.senderType === viewer;
   const align = isMine ? "items-end" : "items-start";
@@ -152,7 +155,7 @@ export function ChatBubble({
   return (
     <div className="flex w-full items-start gap-x2">
       {showAvatar ? (
-        <ChatAvatar name={message.senderName ?? "?"} />
+        (avatar ?? <ChatAvatar name={message.senderName ?? "?"} />)
       ) : (
         <span className="w-x8 shrink-0" aria-hidden />
       )}

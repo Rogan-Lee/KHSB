@@ -22,6 +22,7 @@ import {
   ErrorState,
   IconTile,
   InTabsContext,
+  MASCOT,
   Press,
   Skeleton,
   Text,
@@ -73,7 +74,8 @@ type Row =
       sending: boolean;
     };
 
-const senderKey = (m: FamilyChatMessage) => (m.mine ? 'me' : `${m.senderKind}:${m.senderId}`);
+// 캐릭터 글과 원장 이름 자동 안내는 둘 다 쓴 사람이 없다 — 이어져도 한 묶음으로 그리지 않게 ai 로 가른다
+const senderKey = (m: FamilyChatMessage) => (m.mine ? 'me' : `${m.senderKind}:${m.senderId}:${!!m.ai}`);
 
 function sameGroup(a: FamilyChatMessage | undefined, b: FamilyChatMessage | undefined) {
   return (
@@ -515,7 +517,11 @@ function Bubble({ row, onLongPress }: { row: Extract<Row, { kind: 'msg' }>; onLo
 
   return (
     <View style={[s.rowTheirs, { paddingTop: row.gap }]}>
-      {first ? <Avatar name={m.senderName} size={32} /> : <View style={{ width: 32 }} />}
+      {first ? (
+        <Avatar name={m.senderName} size={32} image={m.ai ? MASCOT : undefined} />
+      ) : (
+        <View style={{ width: 32 }} />
+      )}
       <View style={s.colTheirsOuter}>
         {first ? (
           <Text variant="t3-medium" color="neutralMuted" style={{ paddingHorizontal: space.x1 }}>

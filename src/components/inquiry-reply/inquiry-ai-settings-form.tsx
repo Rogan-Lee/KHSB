@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormActions, FormField, Section } from "@/components/backoffice/ui";
 import { saveInquiryAiSettings } from "@/actions/inquiry-reply";
+import { MascotAvatar } from "@/components/inquiry-reply/mascot-avatar";
 import {
   AI_NAME_MAX_LEN,
   aiName,
@@ -97,21 +98,24 @@ export function InquiryAiSettingsForm({ initial }: { initial: InquiryAiSettings 
           <FormField
             label="답하는 이름"
             htmlFor="inquiry-ai-name"
-            hint="톡방 말풍선과 학부모 앱 답장에 이 이름이 보여요. AI가 답한다는 걸 알 수 있게 이름에 AI를 넣는 걸 권해요."
+            hint="톡방 말풍선과 학부모 앱 답장에 이 이름과 얼굴이 보여요. AI가 답한다는 걸 알 수 있게 이름에 AI를 넣는 걸 권해요."
           >
-            <Input
-              id="inquiry-ai-name"
-              value={name}
-              maxLength={AI_NAME_MAX_LEN}
-              disabled={pending || !enabled}
-              placeholder={DEFAULT_AI_NAME}
-              enterKeyHint="done"
-              autoComplete="off"
-              onChange={(e) => setName(e.target.value)}
-              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
-              // 모바일은 16px (iOS 확대 방지)
-              className="max-w-xs t5-regular md:t4-regular"
-            />
+            <div className="flex items-center gap-x3">
+              <MascotAvatar className="size-x10" />
+              <Input
+                id="inquiry-ai-name"
+                value={name}
+                maxLength={AI_NAME_MAX_LEN}
+                disabled={pending || !enabled}
+                placeholder={DEFAULT_AI_NAME}
+                enterKeyHint="done"
+                autoComplete="off"
+                onChange={(e) => setName(e.target.value)}
+                onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
+                // 모바일은 16px (iOS 확대 방지)
+                className="max-w-xs t5-regular md:t4-regular"
+              />
+            </div>
           </FormField>
         </div>
 

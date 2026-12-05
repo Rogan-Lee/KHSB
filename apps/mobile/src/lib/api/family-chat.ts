@@ -26,6 +26,8 @@ export type FamilyChatMessage = {
   senderId: string | null;
   /** "어머니", "김민수 멘토", "홍길동", "자동 알림" */
   senderName: string;
+  /** 캐릭터(강한이)가 먼저 응대한 글 (구버전 서버는 필드가 없다) */
+  ai?: boolean;
   content: string;
   /** 자동 안내면 글 대신 카드로 그린다 */
   card?: FamilyNoticeCard | null;

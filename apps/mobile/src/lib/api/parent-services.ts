@@ -173,7 +173,7 @@ export type ParentInquiry = {
     result?: { note: string; at: string | null } | null;
   }[];
   /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (구버전 서버는 필드가 없다) */
-  reply?: { content: string; repliedAt: string | null; by: string } | null;
+  reply?: { content: string; repliedAt: string | null; by: string; ai?: boolean } | null;
 };
 
 export type ParentInquiriesResponse = { studentName: string; items: ParentInquiry[] };

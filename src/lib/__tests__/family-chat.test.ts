@@ -110,6 +110,19 @@ describe("getFamilyThread", () => {
     const forStaff = await getFamilyThread("s-1", { kind: "STAFF", id: "u-1" });
     expect(forStaff.messages[1]).toMatchObject({ senderKind: "STAFF", senderName: "김OO 원장 · 자동" });
   });
+
+  it("marks only the character's own messages as ai (not staff, not notices under the director's name)", async () => {
+    const base = { content: "x", attachments: [], createdAt: new Date("2026-12-05T00:00:00Z") };
+    vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValue([
+      { ...base, id: "char", senderKind: "STAFF", senderId: null, senderName: "강한이 · AI" },
+      { ...base, id: "staff", senderKind: "STAFF", senderId: "u-2", senderName: "이멘토" },
+      { ...base, id: "notice", senderKind: "SYSTEM", senderId: null, senderName: "김OO 원장" },
+    ] as never);
+
+    const thread = await getFamilyThread("s-1", { kind: "PARENT", id: "auth-1" });
+
+    expect(thread.messages.filter((m) => m.ai).map((m) => m.id)).toEqual(["char"]);
+  });
 });
 
 describe("postFamilySystemMessage", () => {
