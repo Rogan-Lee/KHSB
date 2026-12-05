@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma";
 import { MobileApiError } from "@/lib/mobile-auth";
-import { notifyParentsOfStudent, runAfterResponse, sendMobilePush } from "@/lib/mobile-push";
+import { notifyParentsOfStudent, queueFamilyChatNote, runAfterResponse, sendMobilePush } from "@/lib/mobile-push";
 import { NETWORK_KIND_LABELS } from "@/lib/network-requests";
 import { calcPointBalance } from "@/lib/points";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +14,7 @@ import {
   decideNapRequest,
   decideNetworkRequest,
   decideRewardRedemption,
+  decisionNotice,
   updateExamApplicationStatus,
   type Decider,
 } from "@/lib/request-decisions";
@@ -273,7 +274,7 @@ export function fmtDeferralRange(from: DateKey, to: DateKey) {
 
 /**
  * 영단어 연기 처리 결과 → 학생 푸시 문구. 학부모가 신청한 건이면 학부모에게도 바로 보낸다(응답 뒤).
- * 웹 승인함(src/actions/vocab-deferral-approvals.ts)과 공용.
+ * 가족 톡방에도 남긴다. 웹 승인함(src/actions/vocab-deferral-approvals.ts)과 공용.
  */
 export function vocabDeferralPush(
   d: { id: string; studentId: string; fromDate: DateKey; toDate: DateKey; status: string; requestedBy: string },
@@ -290,6 +291,12 @@ export function vocabDeferralPush(
       notifyParentsOfStudent(d.studentId, { title, body, data: { url: "/(parent)/vocab-deferral" } }),
     );
   }
+  queueFamilyChatNote(d.studentId, (name) =>
+    decisionNotice(name, "영단어 시험 연기", approve, [
+      ["기간", range],
+      ["사유", approve ? null : note],
+    ]),
+  );
   return {
     studentId: d.studentId,
     title,

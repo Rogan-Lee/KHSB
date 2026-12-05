@@ -10,7 +10,7 @@ import {
   meritSchema,
 } from "@/lib/merit-demerit-core";
 import { MobileApiError } from "@/lib/mobile-auth";
-import { queueParentDemeritPush } from "@/lib/mobile-push";
+import { queueParentMeritNotice } from "@/lib/mobile-push";
 import { prisma } from "@/lib/prisma";
 import { MERIT_CATEGORIES, todayKST } from "@/lib/utils";
 
@@ -218,8 +218,8 @@ export async function createStaffMobileMerit(input: unknown, userId: string) {
     category: body.category || undefined,
   });
   const created = await createMeritRecord(data, userId);
-  // 학부모에게 보이는 벌점이면 학부모 푸시 (fire-and-forget, 웹 createMeritDemerit 와 동일)
-  queueParentDemeritPush(created);
+  // 가족 톡방 안내 + 벌점이면 학부모 푸시 (fire-and-forget, 웹 createMeritDemerit 와 동일)
+  queueParentMeritNotice(created);
   const [item] = await serializeMerits([created], userId);
   return { item, studentId: created.studentId };
 }
