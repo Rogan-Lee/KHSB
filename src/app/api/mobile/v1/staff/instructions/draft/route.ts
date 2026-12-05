@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     const [, body] = await Promise.all([requireMobileAnyStaff(request), request.json()]);
     const { requestId } = parseMobileBody(schema, body);
     const draft = await draftInstructionFromRequest(requestId, { force: true });
-    if (!draft) throw new MobileApiError("AI가 이 요청에서 학생에게 줄 지시를 찾지 못했어요. 직접 적어 주세요", 422);
+    if (!draft) throw new MobileApiError("AI가 이 요청에서 학생에게 전달할 내용을 찾지 못했어요. 직접 적어 주세요", 422);
     revalidatePath("/instructions");
     return mobileJson({ draft });
   } catch (error) {

@@ -5,8 +5,8 @@
 import { z } from "zod";
 
 import { isGuidanceRequest } from "@/lib/guidance-request";
-import { AI_SENDER_NAME, INQUIRY_REPLY_MAX_LEN } from "@/lib/inquiry-reply";
-import { draftInquiryReply } from "@/lib/inquiry-reply-ai";
+import { aiReplier, INQUIRY_REPLY_MAX_LEN, parseReplier } from "@/lib/inquiry-reply";
+import { draftInquiryReply, getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { sendMobilePush } from "@/lib/mobile-push";
 import { prisma } from "@/lib/prisma";
@@ -20,9 +20,10 @@ const replySchema = z.object({
     .max(INQUIRY_REPLY_MAX_LEN, `답장은 ${INQUIRY_REPLY_MAX_LEN}자까지 쓸 수 있어요`),
 });
 
-/** 학부모 앱에 보이는 답한 사람 — 직원 이름은 내보내지 않는다 */
+/** 학부모 앱에 보이는 답한 사람 — 캐릭터면 그 이름, 사람이면 "운영진" (직원 이름은 내보내지 않는다) */
 export function replierLabel(repliedByName: string | null) {
-  return repliedByName === AI_SENDER_NAME ? AI_SENDER_NAME : "운영진";
+  const by = parseReplier(repliedByName);
+  return by.ai ? by.name : "운영진";
 }
 
 /** 이 사람들이 쓴 요청 중 학부모 앱에서 온 것 — "작성자:학생" 키 */
@@ -90,7 +91,7 @@ export async function replyToParentInquiry(staff: { id: string; name?: string | 
   return { studentId: request.studentId };
 }
 
-/** 운영진이 누른 답장 초안 — AI 가 꺼져 있거나 못 쓰면 null */
+/** 운영진이 누른 답장 초안과 근거 문서 — AI 가 꺼져 있거나 못 쓰면 null */
 export async function draftParentInquiryReply(requestId: string, actorId: string) {
   const request = await loadInquiry(requestId);
   const draft = await draftInquiryReply({
@@ -100,28 +101,30 @@ export async function draftParentInquiryReply(requestId: string, actorId: string
     studentId: request.studentId,
     actorId,
   });
-  return draft?.reply ?? null;
+  return draft?.reply ? { reply: draft.reply, sources: draft.sources, searched: draft.searched } : null;
 }
 
 /**
- * 새 학부모 문의 뒤처리 — 시설 안내에 답이 있는 단순 질문이면 AI 가 바로 답한다 (자동 답장을 켰을 때만).
- * 확인 처리는 하지 않는다 — 운영진 받은함에 AI 답과 함께 남아 사람이 한 번 본다. 답했으면 true.
+ * 새 학부모 문의 뒤처리 — 시설 안내에 답이 있는 단순 질문이면 캐릭터가 바로 답한다 (먼저 응대를 켰을 때만).
+ * 답이 없는 문의는 그대로 운영진 받은함에 남는다 (답장 칸은 답 하나라 "전달했어요"를 넣지 않는다).
+ * 확인 처리는 하지 않는다 — 캐릭터의 답도 받은함에 남아 사람이 한 번 본다. 답했으면 true.
  */
 export async function autoReplyParentInquiry(requestId: string) {
   try {
-    const request = await loadInquiry(requestId);
+    const [request, settings] = await Promise.all([loadInquiry(requestId), getInquiryAiSettings()]);
     if (!request.fromParent || request.reply) return false;
     const draft = await draftInquiryReply({
       channel: "PARENT_INQUIRY",
       question: request.content,
       targets: [{ name: request.student.name }],
       studentId: request.studentId,
+      settings,
     });
     if (!draft?.auto) return false;
     // AI 가 쓰는 동안 운영진이 먼저 답했으면 덮어쓰지 않는다
     const saved = await prisma.communication.updateMany({
       where: { id: request.id, reply: null },
-      data: { reply: draft.reply, repliedAt: new Date(), repliedByName: AI_SENDER_NAME },
+      data: { reply: draft.reply, repliedAt: new Date(), repliedByName: aiReplier(settings.name) },
     });
     if (saved.count === 0) return false;
     await pushReply(request, draft.reply);

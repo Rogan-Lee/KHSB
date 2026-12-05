@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { auth } from "@/lib/auth";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { draftParentInquiryReply, replyToParentInquiry } from "@/lib/parent-inquiry-reply";
+import { getParentRequestInbox } from "@/lib/parent-request-inbox";
 import { isAnyStaff } from "@/lib/roles";
 import {
   ackInstruction,
@@ -22,7 +23,7 @@ import {
 } from "@/lib/student-instructions";
 import { validateMagicLink } from "@/lib/student-auth";
 
-// 학생 지시 — 웹 운영진 화면(소통 › 학생 지시, 학생 상세, 멘토링 상세)과 학생 웹 포털.
+// 전달 사항 — 웹 운영진 화면(소통함 › 학부모 요청, 학생 상세, 멘토링 상세)과 학생 웹 포털(선생님 전달 사항).
 // 로직은 src/lib/student-instructions.ts (모바일 API 와 공용).
 
 type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -88,7 +89,7 @@ export async function regenerateInstructionDraftAction(requestId: string) {
   return attempt(async () => {
     const draft = await draftInstructionFromRequest(requestId, { force: true });
     if (!draft) {
-      throw new MobileApiError("AI가 이 요청에서 학생에게 줄 지시를 찾지 못했어요. 직접 적어 주세요", 422);
+      throw new MobileApiError("AI가 이 요청에서 학생에게 전달할 내용을 찾지 못했어요. 직접 적어 주세요", 422);
     }
     revalidatePath("/instructions");
     return draft;
@@ -134,6 +135,12 @@ export async function recordParentReplyAction(input: { id: string; text: string 
   });
 }
 
+/** 학부모 요청 한 건의 흐름(요청 → 답장 → 학생에게 전달 → 학생 확인 → 이후 경과)과 처리 전 건수 */
+export async function getParentRequestInboxAction() {
+  await requireStaff();
+  return getParentRequestInbox();
+}
+
 /** 학부모 문의에 답장 — 저장·확인 처리 뒤 학부모 앱에 알린다 */
 export async function replyParentInquiryAction(input: { requestId: string; content: string }) {
   const staff = await requireStaff();
@@ -149,9 +156,9 @@ export async function replyParentInquiryAction(input: { requestId: string; conte
 export async function draftParentInquiryReplyAction(requestId: string) {
   const staff = await requireStaff();
   return attempt(async () => {
-    const reply = await draftParentInquiryReply(requestId, staff.id);
-    if (!reply) throw new MobileApiError("초안을 만들지 못했어요. 직접 적어 주세요", 422);
-    return reply;
+    const draft = await draftParentInquiryReply(requestId, staff.id);
+    if (!draft) throw new MobileApiError("초안을 만들지 못했어요. 직접 적어 주세요", 422);
+    return draft;
   });
 }
 

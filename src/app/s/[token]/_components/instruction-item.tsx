@@ -20,7 +20,7 @@ function fmtDate(iso: string): string {
   });
 }
 
-/** 선생님 지시 한 건 + [확인했어요]. 카드(Section)는 쓰는 쪽이 감싼다 (홈 카드 · 지시 목록 공용) */
+/** 선생님 전달 사항 한 건 + [확인했어요]. 카드(Section)는 쓰는 쪽이 감싼다 (홈 카드 · 전달 사항 목록 공용) */
 export function InstructionItem({
   token,
   item,

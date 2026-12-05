@@ -20,6 +20,7 @@ import {
   REPLY_MAX_LEN,
   RESULT_MAX_LEN,
 } from "@/lib/guidance-request";
+import { parseReplier } from "@/lib/inquiry-reply";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { notifyAssignedStaffOfParentRequest, runAfterResponse, sendMobilePush } from "@/lib/mobile-push";
 import { parseMobileBody } from "@/lib/mobile-parent-services";
@@ -76,7 +77,7 @@ export function toStudentView(r: StudentRow) {
 
 export type StudentInstructionView = ReturnType<typeof toStudentView>;
 
-const staffSelect = {
+export const staffSelect = {
   ...studentSelect,
   createdAt: true,
   resultNote: true,
@@ -117,10 +118,10 @@ type StaffRow = StudentRow & {
 
 /** 요청한 학부모(AuthUser.id) — 운영진이 대신 적었으면 고른 학부모, 앱에서 왔으면 쓴 사람 */
 const requesterOf = (request: RequestRef) => request.requesterId ?? request.createdById;
-const parentKey = (request: RequestRef, studentId: string) => `${requesterOf(request)}:${studentId}`;
+export const parentKey = (request: RequestRef, studentId: string) => `${requesterOf(request)}:${studentId}`;
 
 /** 앱으로 알림을 받는 학부모의 "학부모:학생" 키 — 여기 없는 요청은 운영진이 답장을 복사해 직접 보낸다 */
-async function parentsInApp(requests: RequestRef[]) {
+export async function parentsInApp(requests: RequestRef[]) {
   if (requests.length === 0) return new Set<string>();
   const links = await prisma.parentLink.findMany({
     where: { authUserId: { in: [...new Set(requests.map(requesterOf))] } },
@@ -129,7 +130,7 @@ async function parentsInApp(requests: RequestRef[]) {
   return new Set(links.map((l) => `${l.authUserId}:${l.studentId}`));
 }
 
-function toStaffView(r: StaffRow, inApp: Set<string>) {
+export function toStaffView(r: StaffRow, inApp: Set<string>) {
   const request = r.communication;
   const parentInApp = !!request && inApp.has(parentKey(request, r.student.id));
   return {
@@ -234,8 +235,12 @@ export async function getInstructionInbox() {
       parentInApp: inApp.has(parentKey(r, r.student.id)),
       /** 학부모가 앱으로 직접 보낸 문의만 답장할 수 있다 (운영진이 대신 적은 요청은 앱 답장이 갈 곳이 없다) */
       canReply: !r.requesterId && inApp.has(parentKey(r, r.student.id)),
-      /** 이미 나간 답장 — byName 이 "AI 안내" 면 자동 답장 */
-      reply: r.reply ? { content: r.reply, at: r.repliedAt?.toISOString() ?? null, byName: r.repliedByName ?? "운영진" } : null,
+      /** 이미 나간 답장 — ai 면 캐릭터(강한이)가 먼저 답한 것. byName 은 표시 이름 (저장값의 "AI:" 표시는 뗀다) */
+      reply: r.reply
+        ? (({ ai, name }) => ({ content: r.reply!, at: r.repliedAt?.toISOString() ?? null, byName: name, ai }))(
+            parseReplier(r.repliedByName),
+          )
+        : null,
     })),
     sent: sent.map((r) => toStaffView(r, inApp)),
   };
@@ -289,8 +294,8 @@ const sendSchema = z.object({
   content: z
     .string()
     .trim()
-    .min(2, "지시 내용을 적어 주세요")
-    .max(INSTRUCTION_MAX_LEN, `지시는 ${INSTRUCTION_MAX_LEN}자까지 쓸 수 있어요`),
+    .min(2, "전달할 내용을 적어 주세요")
+    .max(INSTRUCTION_MAX_LEN, `전달 사항은 ${INSTRUCTION_MAX_LEN}자까지 쓸 수 있어요`),
   /** 학부모 요청(Communication.id)에서 나온 지시면 */
   requestId: z.string().min(1).optional(),
   /** AI 초안을 고쳐 보내면 그 초안 id */
@@ -400,7 +405,7 @@ export async function sendInstructionPushes(push: InstructionPush) {
       studentUser &&
         sendMobilePush({
           authUserIds: [studentUser.id],
-          title: `${push.sentByName} 선생님의 지시`,
+          title: `${push.sentByName} 선생님의 전달 사항`,
           body,
           category: "SYSTEM",
           data: { url: "/(student)/instructions" },
@@ -430,7 +435,7 @@ export async function ackInstruction(studentId: string, id: string) {
       where: { id, studentId, sentAt: { not: null } },
       select: { id: true },
     });
-    if (!exists) throw new MobileApiError("지시를 찾을 수 없습니다", 404);
+    if (!exists) throw new MobileApiError("전달 사항을 찾을 수 없습니다", 404);
   } else {
     runAfterResponse(() => sendAckPush(id));
   }
@@ -502,7 +507,7 @@ export async function recordInstructionResult(
   });
   // 심사용 데모 직원은 실제 학생 기록에 닿지 못한다
   if (!before || crossesDemoWall(staff.id, before.studentId)) {
-    throw new MobileApiError("학부모 요청으로 보낸 지시에만 결과를 남길 수 있어요", 404);
+    throw new MobileApiError("학부모 요청으로 전달한 글에만 경과를 남길 수 있어요", 404);
   }
   const row = await prisma.studentInstruction.update({
     where: { id },
@@ -541,7 +546,7 @@ export async function recordParentReply(staff: { id: string; name?: string | nul
   });
   // 심사용 데모 직원은 실제 학생 기록에 닿지 못한다
   if (!target || crossesDemoWall(staff.id, target.studentId)) {
-    throw new MobileApiError("학부모 요청으로 보낸 지시에만 답장을 기록할 수 있어요", 404);
+    throw new MobileApiError("학부모 요청으로 전달한 글에만 답장을 기록할 수 있어요", 404);
   }
   const row = await prisma.studentInstruction.update({
     where: { id },
@@ -652,7 +657,7 @@ async function askAiForInstruction(requestText: string, grade: string, studentId
   try {
     // 학생 이름은 보내지 않는다 — 요청 글에 적혀 있으면 가명으로 바뀐다
     const result = await groqChat({
-      feature: "학생 지시 초안",
+      feature: "전달 사항 초안",
       targets: [{ name: studentName }],
       studentId,
       messages: [
