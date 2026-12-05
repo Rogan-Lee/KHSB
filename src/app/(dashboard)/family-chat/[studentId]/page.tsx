@@ -6,6 +6,7 @@ import { Avatar } from "@/components/backoffice/ui";
 import { FamilyChatFrame } from "@/components/family-chat/family-chat-frame";
 import { FamilyChatView } from "@/components/family-chat/family-chat-view";
 import { FamilyRoomList } from "@/components/family-chat/room-list";
+import { getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 import { prisma } from "@/lib/prisma";
 import { isFullAccess } from "@/lib/roles";
 import { requireDashboardSession } from "../../_lib/page-guard";
@@ -17,9 +18,10 @@ export default async function FamilyChatRoomPage({ params }: { params: Promise<{
   const { studentId } = await params;
 
   // 없는 학생 id 로 방을 만들지 않게 먼저 확인한다 (퇴원생 방은 목록에 없어도 링크로 열 수 있다)
-  const [exists, rooms] = await Promise.all([
+  const [exists, rooms, ai] = await Promise.all([
     prisma.student.findUnique({ where: { id: studentId }, select: { id: true } }),
     listFamilyChats(),
+    getInquiryAiSettings(),
   ]);
   if (!exists) notFound();
   const thread = await getFamilyChat({ studentId });
@@ -71,6 +73,7 @@ export default async function FamilyChatRoomPage({ params }: { params: Promise<{
           chatId={thread.chatId}
           initialMessages={thread.messages}
           initialHasMore={thread.hasMore}
+          aiEnabled={ai.enabled}
         />
       </div>
     </FamilyChatFrame>

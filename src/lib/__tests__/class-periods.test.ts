@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { currentPeriodNo, isVacationDay, periodsFor, staffDayStart } from "@/lib/class-periods";
+import { bellsFor, currentPeriodNo, isVacationDay, periodsFor, staffDayStart } from "@/lib/class-periods";
 
 describe("교시표", () => {
   it("학기 중 평일은 16시 8교시, 주말·윈터스쿨은 09시 9교시", () => {
@@ -23,5 +23,18 @@ describe("교시표", () => {
     expect(currentPeriodNo("2027-01-04", "19:20")).toBe(6);
     expect(currentPeriodNo("2027-01-04", "23:05")).toBe(8); // 8교시 뒤 쉬는 시간
     expect(currentPeriodNo("2027-01-04", "23:10")).toBe(9);
+  });
+
+  it("종 = 교시마다 시작·끝, 시각 순서대로. 24:00 은 1440분", () => {
+    const bells = bellsFor("2026-11-13");
+    expect(bells).toHaveLength(16);
+    expect(bells[0]).toEqual({ minute: 960, time: "16:00", kind: "start", no: 1 });
+    expect(bells[1]).toEqual({ minute: 1010, time: "16:50", kind: "end", no: 1 });
+    expect(bells.at(-1)).toEqual({ minute: 1440, time: "24:00", kind: "end", no: 8 });
+    for (const day of ["2026-11-13", "2027-01-04"]) {
+      const minutes = bellsFor(day).map((b) => b.minute);
+      expect(minutes).toEqual([...minutes].sort((a, b) => a - b));
+      expect(new Set(minutes).size).toBe(minutes.length); // 같은 분에 종 두 개가 겹치지 않는다
+    }
   });
 });

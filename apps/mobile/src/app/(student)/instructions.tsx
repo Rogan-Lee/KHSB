@@ -7,8 +7,8 @@ import { STUDENT_INSTRUCTIONS_PATH, type StudentInstructionsResponse } from '@/l
 import { refreshBadges } from '@/lib/badges';
 import { useMobileQuery } from '@/lib/mobile-api';
 
-// 선생님 지시 — 운영진이 보낸 짧은 지시를 최신순으로 보고 [확인했어요]를 누른다.
-// 푸시(/(student)/instructions)·홈 "선생님 지시" 섹션·전체 탭에서 들어온다.
+// 선생님 전달 사항 — 운영진이 전달한 짧은 글을 최신순으로 보고 [확인했어요]를 누른다.
+// 푸시(/(student)/instructions)·홈 "선생님 전달 사항" 섹션·전체 탭에서 들어온다.
 
 export default function StudentInstructionsScreen() {
   const { data, error, isRefreshing, refresh, retry } =
@@ -24,7 +24,7 @@ export default function StudentInstructionsScreen() {
   return (
     <Screen
       kind="push"
-      title="선생님 지시"
+      title="선생님 전달 사항"
       backFallback="/(student)/(tabs)"
       refreshing={isRefreshing}
       onRefresh={() => void refresh()}>
@@ -39,15 +39,15 @@ export default function StudentInstructionsScreen() {
           <EmptyState
             icon={ClipboardList}
             tone="brand"
-            title="아직 받은 지시가 없어요"
-            description="선생님이 지시를 보내면 여기에서 알려 드려요."
+            title="아직 받은 전달 사항이 없어요"
+            description="선생님이 할 일을 보내면 여기에 모여요."
             style={{ paddingVertical: space.x10 }}
           />
         </Section>
       ) : (
         <Stack>
           <Text variant="t4-regular" color="neutralSubtle" style={s.intro}>
-            선생님이 보낸 지시예요. 읽고 나면 [확인했어요]를 눌러 주세요.
+            선생님이 보낸 전달 사항이에요. 읽고 나면 [확인했어요]를 눌러 주세요.
           </Text>
           {items.map((item) => (
             <Section key={item.id}>

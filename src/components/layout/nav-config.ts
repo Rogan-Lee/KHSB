@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   BarChart3,
+  BellRing,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -17,6 +18,7 @@ import {
   MessageCircle,
   MessageCircleHeart,
   MessageSquare,
+  MessageSquareReply,
   NotebookText,
   Podcast,
   Receipt,
@@ -26,6 +28,7 @@ import {
   ShieldBan,
   Smartphone,
   Star,
+  Target,
   TrendingUp,
   UserCog,
   UserPlus,
@@ -128,14 +131,16 @@ export const NAV_GROUPS: NavGroup[] = [
           { href: "/online/inbox", label: "학생 메시지" },
           { href: "/questions", label: "학생 질문", show: isStaff },
           { href: "/suggestions", label: "건의사항", show: isStaff },
-          // 학부모 요청 → 학생 지시 (온라인 직원 포함 전체, 가족 톡방과 같은 기준)
-          { href: "/instructions", label: "학생 지시" },
+          // 학부모 요청 → 학생에게 전달 · 이후 경과 (온라인 직원 포함 전체, 가족 톡방과 같은 기준)
+          { href: "/instructions", label: "학부모 요청" },
           // 쪽잠·네트워크 사용 신청 승인함
           { href: "/approvals", label: "신청함", show: isStaff },
           { href: "/staff-messages", label: "직원 메시지" },
         ],
       },
       { href: "/family-chat", label: "가족 톡방", icon: MessageCircleHeart },
+      // 시설 안내·AI 답변 설정 — 원장급만 (페이지 가드·저장 액션과 같음)
+      { href: "/inquiry-reply", label: "문의 자동 답변", icon: MessageSquareReply, show: isFullAccess },
       { href: "/messages", label: "카카오 발송", icon: MessageCircle, feature: "kakao-messages" },
     ],
   },
@@ -166,6 +171,17 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/consultations", label: "면담 관리", icon: FileText, feature: "consultations" },
+      {
+        href: "/admission",
+        label: "입시 진단",
+        icon: Target,
+        // 입시 자료·진단서는 원장급만 (src/actions/admission.ts 의 staff() 와 같음)
+        show: isFullAccess,
+        tabs: [
+          { href: "/admission", label: "진단서" },
+          { href: "/admission/materials", label: "입시 자료" },
+        ],
+      },
       {
         href: "/assignments",
         label: "과제",
@@ -210,9 +226,11 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Building2,
     items: [
       { href: "/patrol", label: "순찰 관리", icon: ScanLine, show: isStaff },
+      // 교시 시작·끝 종 — 스피커에 연결한 기기에서 켜 두는 화면
+      { href: "/bell", label: "교시 종소리", icon: BellRing, show: isStaff },
       // 시설 와이파이 앱·사이트 차단 — 자습실 운영진 전체 (규칙 변경은 화면 안에서 원장급만)
       { href: "/access-control", label: "사용 통제", icon: ShieldBan, show: isStaff },
-      { href: "/lunch", label: "점심 도시락", icon: Utensils, show: isStaff },
+      { href: "/lunch", label: "도시락", icon: Utensils, show: isStaff },
       // 학부모 앱 주차 등록 내역·부정 사용 의심 — 자습실 운영진 전체
       { href: "/parking", label: "주차 등록", icon: Car, show: isStaff },
       // 수강료 청구·수납 — 조회·현장 결제 확인은 직원 전체, 발행·환불·금액 합계는 원장급만 (화면 안에서 구분)

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useTransition, useEffect } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent,
   DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MoreHorizontal, Trash2, X, Link2, ExternalLink, CheckCircle2, ChevronRight, Send, Loader2, Camera, ChevronLeft, ChevronsLeft, ChevronsRight, RefreshCw, ClipboardList } from "lucide-react";
+import { MoreHorizontal, Trash2, X, Link2, ExternalLink, CheckCircle2, Send, Loader2, Camera, RefreshCw, ClipboardList } from "lucide-react";
 import { ParentReportInlinePanel } from "./parent-report-inline-panel";
 import { DatePicker } from "@/components/ui/date-picker";
 import { updateMentoringStatus, updateMentoringNotes, deleteMentoring, bulkDeleteMentorings } from "@/actions/mentoring";
@@ -24,6 +24,8 @@ import { createParentReportsBulk, type BulkParentReportResult } from "@/actions/
 import { toast } from "sonner";
 import { useSortableTable } from "@/hooks/use-sortable-table";
 import { SortableHeader } from "@/components/ui/sortable-header";
+import { Pager } from "@/components/ui/pager";
+import { MENTORING_VIEWS, mentoringViews, sortBySchedule, type MentoringView } from "@/lib/mentoring-view";
 import { EmptyState, FilterChip, SearchField, Segmented, StatusBadge, TableCard, Toolbar } from "@/components/backoffice/ui";
 import { inputBaseClass } from "@/components/ui/input";
 import { MENTORING_STATUS, MentoringStatusBadge, TH_CLASS, type MentoringStatusKey } from "./mentoring-status";
@@ -220,7 +222,17 @@ function KebabMenu({ mentoring, onDelete }: { mentoring: Mentoring; onDelete: ()
 
 type CancelFilter = "exclude" | "only" | "all";
 
-export function MentoringList({ mentorings, mentors, isDirector, currentUserId, checkedInStudentIds = [], vocabEnrolledStudentIds = [], attendanceNotes = {}, tardyStudentIds = [], meritPoints = {}, initialDateFrom, initialDateTo }: Props) {
+/** 보기 칩 — 칩으로 걸러 0건일 때의 안내 문구도 함께 둔다 */
+const VIEW_CHIPS: Record<MentoringView, { label: string; empty: string }> = {
+  all: { label: "전체", empty: "조건에 맞는 멘토링이 없어요" },
+  today: { label: "오늘", empty: "오늘 멘토링이 없어요" },
+  overdue: { label: "밀린 기록", empty: "밀린 기록이 없어요" },
+  upcoming: { label: "예정", empty: "예정된 멘토링이 없어요" },
+  done: { label: "완료", empty: "완료한 멘토링이 없어요" },
+};
+const OVERDUE_HINT = "예정 시각이 지났는데 아직 예정 상태예요";
+
+export function MentoringList({ mentorings, mentors, currentUserId, checkedInStudentIds = [], vocabEnrolledStudentIds = [], attendanceNotes = {}, tardyStudentIds = [], meritPoints = {}, initialDateFrom, initialDateTo }: Props) {
   const router = useRouter();
   const checkedInSet = new Set(checkedInStudentIds);
   const tardySet = new Set(tardyStudentIds);
@@ -228,20 +240,25 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
   const today = getToday();
 
   // 필터는 다른 화면 갔다 와도 유지(세션 한정). 저장값이 없으면 담당 멘토는 현재 로그인 사용자
-  const [selectedMentorId, setSelectedMentorId] = useStickyState("mentoring-list:mentor", currentUserId || "all");
+  const [storedMentorId, setSelectedMentorId] = useStickyState("mentoring-list:mentor", currentUserId || "all");
+  // 멘토 목록에 없는 id(멘토가 아닌 원장·직원 계정, 퇴사한 멘토의 저장값)로 거르면
+  // 선택 상자는 "멘토 전체"로 보이는데 표만 비므로 전체로 본다
+  const selectedMentorId = mentors.some((m) => m.id === storedMentorId) ? storedMentorId : "all";
+  const [view, setView] = useStickyState<MentoringView>("mentoring-list:view", "all");
   // 날짜는 URL(?from=&to=) → initialDateFrom/To 로 들어옴. 입력은 staged 상태로 변경하고 "조회" 클릭 시 navigate.
   const [dateFrom, setDateFrom] = useState<string>(initialDateFrom);
   const [dateTo, setDateTo] = useState<string>(initialDateTo);
   const [isRefetching, startRefetching] = useTransition();
   const [query, setQuery] = useStickyState("mentoring-list:query", "");
   const [cancelFilter, setCancelFilter] = useStickyState<CancelFilter>("mentoring-list:cancel", "exclude");
-  const [page, setPage] = useState(0);
 
-  // URL 이 바뀌어 초기값이 갱신되면 staged 입력도 동기화
-  useEffect(() => {
+  // URL 이 바뀌어 초기값이 갱신되면 staged 입력도 동기화 — 렌더 중 동기화(effect 불필요)
+  const [committed, setCommitted] = useState({ from: initialDateFrom, to: initialDateTo });
+  if (committed.from !== initialDateFrom || committed.to !== initialDateTo) {
+    setCommitted({ from: initialDateFrom, to: initialDateTo });
     setDateFrom(initialDateFrom);
     setDateTo(initialDateTo);
-  }, [initialDateFrom, initialDateTo]);
+  }
 
   const datesDirty = dateFrom !== initialDateFrom || dateTo !== initialDateTo;
   // 날짜 미지정(빈 값) = 전체 기간(서버 필터 없음)
@@ -296,30 +313,42 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
       } catch {
         toast.error("메모 저장 실패");
         setNotesOverride((prev) => {
-          const { [id]: _, ...rest } = prev;
+          const rest = { ...prev };
+          delete rest[id];
           return rest;
         });
       }
     });
   }
 
-  // 클라이언트 필터가 바뀌면 첫 페이지로 리셋
-  useEffect(() => {
-    setPage(0);
-  }, [selectedMentorId, query, cancelFilter, showOnlyWithReport, initialDateFrom, initialDateTo]);
+  // 필터·보기·조회 기간이 바뀌면 첫 페이지로
+  const viewKey = [selectedMentorId, query, cancelFilter, showOnlyWithReport, view, initialDateFrom, initialDateTo].join("|");
+  const [paging, setPaging] = useState({ key: viewKey, page: 0 });
+  if (paging.key !== viewKey) setPaging({ key: viewKey, page: 0 });
+  const page = paging.key === viewKey ? paging.page : 0;
 
+  // 기본 순서 — 날짜는 최근부터, 같은 날 안에서는 이른 시각부터. 한 번만 정렬해 두고 필터는 이 순서를 유지한다
+  const ordered = useMemo(() => sortBySchedule(mentorings), [mentorings]);
+  const now = new Date();
   const q = query.trim().toLowerCase();
-  const baseFiltered = mentorings.filter((m) => {
-    // 취소 필터 (클라이언트 — URL 이동 없이 즉시 적용). 날짜는 서버에서 이미 잘림.
-    if (cancelFilter === "exclude" && m.status === "CANCELLED") return false;
-    if (cancelFilter === "only" && m.status !== "CANCELLED") return false;
-    if (selectedMentorId !== "all" && m.mentor.id !== selectedMentorId) return false;
-    if (q && !m.student.name.toLowerCase().includes(q)) return false;
-    if (showOnlyWithReport && !(m.parentReports && m.parentReports.length > 0)) return false;
-    return true;
-  });
+  // 보기 칩을 뺀 나머지 필터 — 칩의 건수는 이 결과를 센다
+  // ponytail: 렌더마다 행 전체를 다시 판정한다(수천 건까지는 몇 ms). 느려지면 mentorings 기준으로 예정 시각을 미리 계산해 둔다
+  const matched = ordered
+    .filter((m) => {
+      // 취소 필터 (클라이언트 — URL 이동 없이 즉시 적용). 날짜는 서버에서 이미 잘림.
+      if (cancelFilter === "exclude" && m.status === "CANCELLED") return false;
+      if (cancelFilter === "only" && m.status !== "CANCELLED") return false;
+      if (selectedMentorId !== "all" && m.mentor.id !== selectedMentorId) return false;
+      if (q && !m.student.name.toLowerCase().includes(q)) return false;
+      if (showOnlyWithReport && !(m.parentReports && m.parentReports.length > 0)) return false;
+      return true;
+    })
+    .map((m) => ({ m, views: mentoringViews(m, now) }));
+  const inView = matched.filter((x) => x.views[view]).map((x) => x.m);
+  // 예정만 볼 때는 가까운 날부터 — 최근부터 두면 가장 먼 일정이 맨 위에 온다
+  const baseFiltered = view === "upcoming" ? sortBySchedule(inView, "asc") : inView;
 
-  // 헤더 클릭으로 정렬 (3-state 토글). 미정렬 시 서버 순서(scheduledAt desc) 유지.
+  // 헤더 클릭으로 정렬 (3-state 토글). 미정렬 시 위의 기본 순서 유지.
   const { rows: filtered, sort, toggle } = useSortableTable(baseFiltered, {
     scheduledAt: (m) => new Date(m.scheduledAt).getTime(),
     studentName: (m) => m.student.name,
@@ -436,6 +465,23 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
 
   return (
     <div>
+      {/* 보기 — 오늘 할 일·밀린 기록을 한 번에 좁힌다. 건수는 아래 필터(원생·멘토·취소·리포트)를 반영 */}
+      <Toolbar className="mb-x3">
+        <div className="flex flex-wrap items-center gap-x2" role="group" aria-label="보기">
+          {MENTORING_VIEWS.map((v) => (
+            <FilterChip
+              key={v}
+              selected={view === v}
+              count={matched.filter((x) => x.views[v]).length}
+              onClick={() => setView(v)}
+              title={v === "overdue" ? OVERDUE_HINT : undefined}
+            >
+              {VIEW_CHIPS[v].label}
+            </FilterChip>
+          ))}
+        </div>
+      </Toolbar>
+
       {/* 필터 — 원생·멘토·취소·리포트 (즉시 적용) */}
       <Toolbar className="mb-x3">
         <div className="relative w-full sm:w-60">
@@ -549,32 +595,7 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
         </div>
       )}
 
-      <TableCard
-        className="@container"
-        footer={
-          totalCount > PAGE_SIZE ? (
-            <>
-              <span className="t3-regular tabular-nums text-fg-neutral-subtle">
-                페이지 {currentPage + 1} / {totalPages}
-              </span>
-              <div className="flex items-center gap-x1">
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => setPage(0)} disabled={currentPage === 0} aria-label="첫 페이지">
-                  <ChevronsLeft />
-                </Button>
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={currentPage === 0} aria-label="이전 페이지">
-                  <ChevronLeft />
-                </Button>
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={currentPage >= totalPages - 1} aria-label="다음 페이지">
-                  <ChevronRight />
-                </Button>
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => setPage(totalPages - 1)} disabled={currentPage >= totalPages - 1} aria-label="마지막 페이지">
-                  <ChevronsRight />
-                </Button>
-              </div>
-            </>
-          ) : undefined
-        }
-      >
+      <TableCard className="@container">
         <Table>
           <TableHeader>
             <TableRow>
@@ -623,6 +644,13 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
                           <Link href="/mentoring/new">멘토링 등록</Link>
                         </Button>
                       }
+                    />
+                  ) : matched.length > 0 ? (
+                    // 보기 칩으로 걸러 0건 — 다른 멘토링은 그대로 있다
+                    <EmptyState
+                      icon={ClipboardList}
+                      title={VIEW_CHIPS[view].empty}
+                      description="‘전체’를 누르면 다른 멘토링이 보여요"
                     />
                   ) : (
                     <EmptyState
@@ -713,7 +741,13 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
                       : "—"}
                   </TableCell>
                   <TableCell>
-                    <MentoringStatusBadge status={m.status} />
+                    {mentoringViews(m, now).overdue ? (
+                      <span title={OVERDUE_HINT}>
+                        <StatusBadge tone="warn">밀림</StatusBadge>
+                      </span>
+                    ) : (
+                      <MentoringStatusBadge status={m.status} />
+                    )}
                   </TableCell>
                   <TableCell className="min-w-40 max-w-56">
                     {(() => {
@@ -861,6 +895,12 @@ export function MentoringList({ mentorings, mentors, isDirector, currentUserId, 
             )}
           </TableBody>
         </Table>
+        <Pager
+          page={currentPage}
+          pageCount={totalPages}
+          onPage={(p) => setPaging({ key: viewKey, page: p })}
+          className="border-t border-stroke-neutral-muted px-x4 py-x3"
+        />
       </TableCard>
 
       {deleteTarget && (

@@ -48,6 +48,7 @@ npm run test:coverage   # 커버리지 포함
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk 공개 키 |
 | `CLERK_SECRET_KEY` | Clerk 시크릿 키 |
 | `GROQ_API_KEY` | Groq AI API 키 |
+| `MENTORING_AUDIO_READ_WRITE_TOKEN` | (선택) 멘토링 녹음용 비공개 Vercel Blob 저장소 토큰. 없으면 `BLOB_READ_WRITE_TOKEN` 저장소에 올린다 |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth |
 
 ## 배포

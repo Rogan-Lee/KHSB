@@ -1,6 +1,7 @@
-// 직원 홈·전체·일정·공지·단체 알림·점심·근무/순찰/인수인계 — 응답 타입과 호출 함수 (T4 영역).
+// 직원 홈·전체·일정·공지·단체 알림·도시락·근무/순찰/인수인계 — 응답 타입과 호출 함수 (T4 영역).
 // 서버: src/lib/mobile-staff-home.ts · mobile-staff-lunch.ts · mobile-staff-notices.ts · mobile-operations.ts
 
+import type { LunchMeal } from '@/features/lunch/adapter';
 import { mutateMobileApi, type StaffHandoversResponse } from '@/lib/mobile-api';
 
 export type {
@@ -154,10 +155,13 @@ export type StaffCalendarResponse = {
   days: StaffCalendarDay[];
 };
 
-// ─── 점심 ──────────────────────────────────────────────────────────
+// ─── 도시락 ────────────────────────────────────────────────────────
+// meal·menuName·meals 는 식사 구분(중식·석식)이 생긴 서버부터 온다 (옛 서버에는 없다).
+// 화면은 features/lunch/adapter.ts 의 staffLunchMeals 를 거친 값만 쓴다.
 
 export type LunchPickupItem = {
   id: string;
+  meal?: LunchMeal;
   received: boolean;
   receivedAt: string | null;
   paid: boolean;
@@ -181,14 +185,28 @@ export type LunchChangeRequestItem = {
   seat: string | null;
 };
 
+/** name 은 옛 앱 표시용(석식이면 "[석식] " 이 붙는다) — 화면에는 menuName 을 쓴다 */
+export type StaffLunchMenu = {
+  id: string;
+  meal?: LunchMeal;
+  menuName?: string;
+  name: string;
+  price: number;
+  closed: boolean;
+};
+export type StaffLunchSummary = { total: number; received: number; paid: number; unpaid: number };
+
 export type StaffLunchResponse = {
   date: string;
   isToday: boolean;
   prevDate: string | null;
   nextDate: string | null;
-  menu: { id: string; name: string; price: number; closed: boolean } | null;
+  /** 옛 앱용 — 그날 첫 식사(meals[0])의 메뉴·명단·요약 */
+  menu: StaffLunchMenu | null;
   items: LunchPickupItem[];
-  summary: { total: number; received: number; paid: number; unpaid: number };
+  summary: StaffLunchSummary;
+  /** 식사별 명단 — 등록된 식사만, 중식 → 석식. 메뉴 없는 날은 [] */
+  meals?: { meal: LunchMeal; menu: StaffLunchMenu; items: LunchPickupItem[]; summary: StaffLunchSummary }[];
   requests: LunchChangeRequestItem[];
   openRequests: number;
 };

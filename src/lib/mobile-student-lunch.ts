@@ -6,6 +6,7 @@ import {
   requestLunchChangeForStudent,
   submitLunchOrderForStudent,
 } from "@/lib/lunch-order-core";
+import { toMobileLunchState } from "@/lib/mobile-parent-lunch";
 import { parseMobileBody } from "@/lib/mobile-parent-services";
 
 // 학생 앱 — 도시락 신청. 웹 학생 포털 /s/[token]/lunch 와 같은 상태·규칙(lunch-data, lunch-order-core 공용).
@@ -16,7 +17,8 @@ type LunchStudent = { id: string; name: string };
 const VIA_APP = " (학생 앱)";
 
 const orderSchema = z.object({
-  menuIds: z.array(z.string().trim().min(1).max(64)).max(62, "한 번에 신청할 수 있는 날짜를 넘었어요"),
+  // 62일 × 2식(중식·석식)
+  menuIds: z.array(z.string().trim().min(1).max(64)).max(124, "한 번에 신청할 수 있는 날짜를 넘었어요"),
   memo: z.string().max(300, "요청사항은 300자까지 쓸 수 있어요").optional().nullable(),
 });
 
@@ -30,7 +32,7 @@ const changeSchema = z.object({
 
 export async function getStudentLunch(student: LunchStudent) {
   const state = await loadLunchStateForStudent(student.id);
-  return { studentName: student.name, ...state };
+  return { studentName: student.name, ...toMobileLunchState(state) };
 }
 
 export async function saveStudentLunchOrder(student: LunchStudent, input: unknown) {

@@ -21,6 +21,14 @@ import {
 import { shiftMonth, formatYearMonth } from "@/lib/online/month";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { cn, matchesSearch } from "@/lib/utils";
+import {
+  LUNCH_MEALS,
+  LUNCH_MEAL_LABEL,
+  compareLunchOrdersForInbox,
+  compareLunchSlot,
+  lunchMealCountLabel,
+  type LunchMeal,
+} from "@/lib/lunch-meal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -72,9 +80,11 @@ import {
   staffUpdateLunchOrderItems,
 } from "@/actions/lunch";
 
+// 메뉴 하나 = (날짜, 식사) 하나
 type Menu = {
   id: string;
   date: string;
+  meal: LunchMeal;
   name: string;
   price: number;
   buffer: number;
@@ -84,6 +94,7 @@ type Item = {
   id: string;
   menuId: string;
   date: string;
+  meal: LunchMeal;
   name: string;
   price: number;
   received: boolean;
@@ -97,6 +108,7 @@ type Order = {
   paidStatus: "PENDING" | "PAID";
   memo: string | null;
   depositClaimed: boolean;
+  paidAt: string | null;
   items: Item[];
 };
 type StudentLite = {
@@ -142,7 +154,7 @@ function dateTimeLabel(iso: string): string {
 
 type Tab = "menu" | "orders" | "links" | "requests" | "distribute" | "settings";
 
-// 날짜별 신청 수량(결제완료/미결제) 맵
+// 메뉴(날짜·식사)별 신청 수량(결제완료/미결제) 맵
 function useQtyByMenu(orders: Order[]) {
   return useMemo(() => {
     const m = new Map<string, { paid: number; pending: number }>();
@@ -160,6 +172,7 @@ function useQtyByMenu(orders: Order[]) {
 
 export function LunchAdmin({
   ym,
+  today,
   canIssueLinks,
   menus,
   orders,
@@ -169,6 +182,8 @@ export function LunchAdmin({
   guideText,
 }: {
   ym: string;
+  /** 오늘(KST) "YYYY-MM-DD" — 배부 탭이 오늘 이후와 지난 날짜를 가른다 */
+  today: string;
   canIssueLinks: boolean;
   menus: Menu[];
   orders: Order[];
@@ -201,8 +216,8 @@ export function LunchAdmin({
   return (
     <div>
       <PageHeader
-        title="점심 도시락"
-        description="월별 메뉴를 올리고 학부모 신청·입금·배부까지 한곳에서 관리해요."
+        title="도시락"
+        description="날짜별 중식·석식 메뉴를 올리고 학부모 신청·입금·배부까지 한곳에서 관리해요."
       />
 
       <StatCards cols={4} className="mb-x6">
@@ -248,7 +263,7 @@ export function LunchAdmin({
           <LinksTab students={students} canIssue={canIssueLinks} orders={orders} />
         )}
         {tab === "requests" && <RequestsTab requests={changeRequests} />}
-        {tab === "distribute" && <DistributeTab menus={menus} orders={orders} />}
+        {tab === "distribute" && <DistributeTab today={today} orders={orders} />}
         {tab === "settings" && <SettingsTab bankInfo={bankInfo} guideText={guideText} />}
       </div>
     </div>
@@ -263,6 +278,9 @@ function dowTone(dow: number) {
   return dow === 0 ? "text-fg-critical" : dow === 6 ? "text-fg-informative" : "text-fg-neutral";
 }
 
+type Slot = { date: string; meal: LunchMeal };
+const slotKey = (s: Slot) => `${s.date}:${s.meal}`;
+
 function CalendarMenuTab({
   ym,
   menus,
@@ -273,13 +291,11 @@ function CalendarMenuTab({
   orders: Order[];
 }) {
   const qtyByMenu = useQtyByMenu(orders);
-  const [editDate, setEditDate] = useState<string | null>(null);
+  const [edit, setEdit] = useState<Slot | null>(null);
 
-  const byDate = useMemo(() => {
-    const m = new Map<string, Menu>();
-    for (const menu of menus) if (menu.date.startsWith(ym)) m.set(menu.date, menu);
-    return m;
-  }, [menus, ym]);
+  // 이번 달 메뉴 — 하루에 식사마다 하나라 (날짜, 식사)로 찾는다
+  const monthMenus = useMemo(() => menus.filter((m) => m.date.startsWith(ym)), [menus, ym]);
+  const bySlot = useMemo(() => new Map(monthMenus.map((m) => [slotKey(m), m])), [monthMenus]);
 
   const [y, mo] = ym.split("-").map(Number);
   const firstDow = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
@@ -291,16 +307,15 @@ function CalendarMenuTab({
   // 마지막 주를 7칸으로 채워 격자 선이 끊기지 않게 한다 (표시용)
   const gridCells = [...cells, ...Array((7 - (cells.length % 7)) % 7).fill(null)];
 
-  // 이번 달 발주 합계 (결제완료 + 여유분)
-  const monthMenus = [...byDate.values()];
-  const totalQty = monthMenus.reduce(
-    (s, m) => s + (qtyByMenu.get(m.id)?.paid ?? 0) + m.buffer,
-    0
-  );
-  const totalCost = monthMenus.reduce(
-    (s, m) => s + ((qtyByMenu.get(m.id)?.paid ?? 0) + m.buffer) * m.price,
-    0
-  );
+  // 발주 수량 = 입금 완료 + 여유분. 식사마다 따로 센다
+  const orderQty = (m: Menu) => (qtyByMenu.get(m.id)?.paid ?? 0) + m.buffer;
+  const qtyByMeal = LUNCH_MEALS.map((meal) => ({
+    meal,
+    qty: monthMenus.filter((m) => m.meal === meal).reduce((s, m) => s + orderQty(m), 0),
+  }));
+  const totalCost = monthMenus.reduce((s, m) => s + orderQty(m) * m.price, 0);
+
+  const editMenu = edit ? (bySlot.get(slotKey(edit)) ?? null) : null;
 
   return (
     <div className="flex flex-col gap-x4">
@@ -323,24 +338,32 @@ function CalendarMenuTab({
         </div>
         <p className="t4-regular tabular-nums text-fg-neutral-muted">
           이번 달 발주{" "}
-          <span className="t4-bold text-fg-neutral">{totalQty}개</span>
-          <span className="mx-x1_5 text-fg-placeholder">·</span>
+          {qtyByMeal.map(({ meal, qty }) => (
+            <span key={meal}>
+              <span className="t4-bold text-fg-neutral">
+                {LUNCH_MEAL_LABEL[meal]} {qty}개
+              </span>
+              <span className="mx-x1_5 text-fg-placeholder">·</span>
+            </span>
+          ))}
           <span className="t4-bold text-fg-neutral">{WON(totalCost)}</span>
         </p>
       </Toolbar>
 
-      {/* 편집 패널 (선택된 날짜) */}
-      {editDate && (
-        <DayEditor
-          key={editDate}
-          date={editDate}
-          menu={byDate.get(editDate) ?? null}
-          onClose={() => setEditDate(null)}
-          onSavedNext={(next) => setEditDate(next)}
+      {/* 편집 패널 (선택된 날짜·식사) */}
+      {edit && (
+        <SlotEditor
+          key={slotKey(edit)}
+          date={edit.date}
+          meal={edit.meal}
+          menu={editMenu}
+          qty={editMenu ? qtyByMenu.get(editMenu.id) : undefined}
+          onClose={() => setEdit(null)}
+          onPick={setEdit}
         />
       )}
 
-      {/* 달력 그리드 */}
+      {/* 달력 그리드 — 날짜 칸마다 중식·석식 두 자리 */}
       <div className="overflow-hidden rounded-r4 border border-stroke-neutral-muted bg-bg-layer-default">
         <div className="grid grid-cols-7 border-b border-stroke-neutral-muted bg-bg-layer-fill text-center">
           {DOW.map((d, i) => (
@@ -352,49 +375,63 @@ function CalendarMenuTab({
         <div className="grid grid-cols-7 gap-px bg-stroke-neutral-muted">
           {gridCells.map((dateStr, idx) => {
             if (!dateStr)
-              return <div key={idx} className="min-h-[88px] bg-bg-layer-fill" aria-hidden />;
-            const menu = byDate.get(dateStr);
-            const q = menu ? qtyByMenu.get(menu.id) : undefined;
+              return <div key={idx} className="min-h-[124px] bg-bg-layer-fill" aria-hidden />;
             const day = Number(dateStr.slice(-2));
             const dow = (firstDow + day - 1) % 7;
-            const active = editDate === dateStr;
             return (
-              <button
+              <div
                 key={idx}
-                type="button"
-                onClick={() => setEditDate(dateStr)}
-                aria-pressed={active}
-                aria-label={`${dateLabel(dateStr)} ${menu ? menu.name : "메뉴 추가"}`}
-                className={cn(
-                  "flex min-h-[88px] min-w-0 flex-col items-start gap-x0_5 bg-bg-layer-default p-x2 text-left transition-colors hover:bg-bg-layer-default-pressed focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-stroke-focus-ring",
-                  active && "bg-bg-brand-weak shadow-[inset_0_0_0_2px_var(--seed-color-stroke-brand-solid)] hover:bg-bg-brand-weak"
-                )}
+                className="flex min-h-[124px] min-w-0 flex-col gap-x0_5 bg-bg-layer-default p-x1"
               >
-                <span className={cn("t3-bold tabular-nums", dowTone(dow))}>{day}</span>
-                {menu ? (
-                  <div className={cn("w-full min-w-0", menu.closed && "opacity-60")}>
-                    <p className="truncate t3-medium text-fg-neutral">{menu.name}</p>
-                    <p className="t2-regular tabular-nums text-fg-neutral-subtle">{WON(menu.price)}</p>
-                    {q && q.paid + q.pending > 0 && (
-                      <p className="t2-medium tabular-nums">
-                        <span className="text-fg-positive">{q.paid}</span>
-                        {q.pending > 0 && <span className="text-fg-warning"> +{q.pending}</span>}
-                        <span className="text-fg-neutral-subtle">건</span>
-                      </p>
-                    )}
-                    {menu.closed && <p className="t2-medium text-fg-neutral-subtle">마감</p>}
-                  </div>
-                ) : (
-                  <span className="mt-x1 t2-regular text-fg-placeholder">+ 메뉴</span>
-                )}
-              </button>
+                <span className={cn("px-x1 pt-x0_5 t3-bold tabular-nums", dowTone(dow))}>{day}</span>
+                {LUNCH_MEALS.map((meal) => {
+                  const menu = bySlot.get(slotKey({ date: dateStr, meal }));
+                  const q = menu ? qtyByMenu.get(menu.id) : undefined;
+                  const active = edit?.date === dateStr && edit?.meal === meal;
+                  return (
+                    <button
+                      key={meal}
+                      type="button"
+                      onClick={() => setEdit({ date: dateStr, meal })}
+                      aria-pressed={active}
+                      aria-label={`${dateLabel(dateStr)} ${LUNCH_MEAL_LABEL[meal]} ${menu ? menu.name : "메뉴 추가"}`}
+                      className={cn(
+                        "flex min-h-11 w-full min-w-0 flex-col items-start justify-center rounded-r2 px-x1 py-x0_5 text-left transition-colors hover:bg-bg-layer-default-pressed focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-stroke-focus-ring",
+                        active && "bg-bg-brand-weak shadow-[inset_0_0_0_2px_var(--seed-color-stroke-brand-solid)] hover:bg-bg-brand-weak"
+                      )}
+                    >
+                      {menu ? (
+                        <div className={cn("w-full min-w-0", menu.closed && "opacity-60")}>
+                          <p className="truncate t3-medium text-fg-neutral">
+                            <span className="mr-x1 t2-bold text-fg-neutral-subtle">{LUNCH_MEAL_LABEL[meal]}</span>
+                            {menu.name}
+                          </p>
+                          <p className="truncate t2-regular tabular-nums text-fg-neutral-subtle">
+                            {WON(menu.price)}
+                            {menu.closed && " · 마감"}
+                          </p>
+                          {q && q.paid + q.pending > 0 && (
+                            <p className="t2-medium tabular-nums">
+                              <span className="text-fg-positive">{q.paid}</span>
+                              {q.pending > 0 && <span className="text-fg-warning"> +{q.pending}</span>}
+                              <span className="text-fg-neutral-subtle">건</span>
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="t2-regular text-fg-placeholder">+ {LUNCH_MEAL_LABEL[meal]}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </div>
       </div>
 
       <p className="t3-regular text-fg-neutral-subtle">
-        날짜를 눌러 메뉴·가격·여유분을 입력해요. 발주 수량은 입금 완료 + 여유분이에요. 칸의{" "}
+        날짜 칸에서 중식·석식 자리를 눌러 메뉴·가격·여유분을 입력해요. 발주 수량은 식사마다 입금 완료 + 여유분이에요. 칸의{" "}
         <span className="t3-bold text-fg-positive">숫자</span>는 입금 완료,{" "}
         <span className="t3-bold text-fg-warning">+숫자</span>는 미입금 건수예요.
       </p>
@@ -402,22 +439,25 @@ function CalendarMenuTab({
   );
 }
 
-function DayEditor({
+function SlotEditor({
   date,
+  meal,
   menu,
+  qty,
   onClose,
-  onSavedNext,
-}: {
-  date: string;
+  onPick,
+}: Slot & {
   menu: Menu | null;
+  qty: { paid: number; pending: number } | undefined;
   onClose: () => void;
-  onSavedNext: (next: string) => void;
+  onPick: (next: Slot) => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [name, setName] = useState(menu?.name ?? "");
   const [price, setPrice] = useState(menu ? String(menu.price) : "");
   const [buffer, setBuffer] = useState(menu ? String(menu.buffer) : "0");
+  const slotLabel = `${dateLabel(date)} ${LUNCH_MEAL_LABEL[meal]}`;
 
   function nextDate(): string {
     const dt = new Date(date + "T00:00:00Z");
@@ -431,10 +471,10 @@ function DayEditor({
     if (!Number.isFinite(p) || p < 0) return toast.error("가격을 확인하세요");
     startTransition(async () => {
       try {
-        await createLunchMenu({ date, name, price: p, buffer: Number(buffer) || 0 });
-        toast.success(`${dateLabel(date)} 저장`);
+        await createLunchMenu({ date, meal, name, price: p, buffer: Number(buffer) || 0 });
+        toast.success(`${slotLabel} 저장`);
         router.refresh();
-        onSavedNext(nextDate()); // 다음 날로 이동해 연속 입력
+        onPick({ date: nextDate(), meal }); // 다음 날 같은 식사로 이동해 연속 입력
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "저장 실패");
       }
@@ -456,15 +496,31 @@ function DayEditor({
 
   return (
     <section
-      aria-label={`${dateLabel(date)} 메뉴 편집`}
+      aria-label={`${slotLabel} 메뉴 편집`}
       className="rounded-r4 border border-stroke-neutral-muted bg-bg-layer-default p-x5"
     >
-      <div className="mb-x4 flex items-center justify-between gap-x3">
+      <div className="mb-x4 flex items-start justify-between gap-x3">
         <div className="min-w-0">
-          <h3 className="t5-bold tabular-nums text-fg-neutral">{dateLabel(date)}</h3>
-          <p className="mt-x0_5 t3-regular text-fg-neutral-subtle">
-            {menu ? "메뉴를 고치거나 마감할 수 있어요" : "새 메뉴를 등록해요 · 저장하면 다음 날로 넘어가요"}
+          <div className="flex flex-wrap items-center gap-x2">
+            <h3 className="t5-bold tabular-nums text-fg-neutral">{dateLabel(date)}</h3>
+            {LUNCH_MEALS.map((m) => (
+              <FilterChip key={m} selected={m === meal} onClick={() => onPick({ date, meal: m })}>
+                {LUNCH_MEAL_LABEL[m]}
+              </FilterChip>
+            ))}
+          </div>
+          <p className="mt-x1 t3-regular text-fg-neutral-subtle">
+            {menu
+              ? `${LUNCH_MEAL_LABEL[meal]} 메뉴를 고치거나 마감할 수 있어요`
+              : `${LUNCH_MEAL_LABEL[meal]} 메뉴를 새로 등록해요 · 저장하면 다음 날 ${LUNCH_MEAL_LABEL[meal]}으로 넘어가요`}
           </p>
+          {menu && (
+            <p className="mt-x1 t3-regular tabular-nums text-fg-neutral-muted">
+              발주 <span className="t3-bold text-fg-neutral">{(qty?.paid ?? 0) + menu.buffer}개</span> (입금 완료{" "}
+              {qty?.paid ?? 0} + 여유분 {menu.buffer})
+              {qty && qty.pending > 0 ? ` · 미입금 ${qty.pending}건` : ""}
+            </p>
+          )}
         </div>
         <Button variant="ghost" size="icon" className="size-x9" onClick={onClose} aria-label="편집 닫기">
           <X />
@@ -480,6 +536,8 @@ function DayEditor({
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && save()}
             placeholder="예: 제육덮밥"
+            autoComplete="off"
+            enterKeyHint="done"
           />
         </FormField>
         <FormField label="가격(원)" htmlFor="lunch-menu-price" required className="sm:w-32">
@@ -491,6 +549,8 @@ function DayEditor({
             onChange={(e) => setPrice(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && save()}
             placeholder="6000"
+            autoComplete="off"
+            enterKeyHint="done"
             className="tabular-nums"
           />
         </FormField>
@@ -503,6 +563,8 @@ function DayEditor({
             onChange={(e) => setBuffer(e.target.value)}
             placeholder="0"
             title="비워두면 0. 학부모 신청/선택과는 무관합니다."
+            autoComplete="off"
+            enterKeyHint="done"
             className="tabular-nums"
           />
         </FormField>
@@ -526,7 +588,9 @@ function DayEditor({
               }}
             />
             마감
-            <span className="t3-regular text-fg-neutral-subtle">학부모 신규 신청을 막아요</span>
+            <span className="t3-regular text-fg-neutral-subtle">
+              이 날 {LUNCH_MEAL_LABEL[meal]}의 학부모 신규 신청을 막아요
+            </span>
           </label>
           <Button
             variant="ghost"
@@ -551,17 +615,18 @@ const ITEM_PREVIEW = 3;
 
 function OrderItemsCell({ order }: { order: Order }) {
   const [expanded, setExpanded] = useState(false);
-  const items = order.items.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const items = order.items.slice().sort(compareLunchSlot);
   const shown = expanded ? items : items.slice(0, ITEM_PREVIEW);
   const hidden = items.length - shown.length;
   return (
     <div className="min-w-[220px]">
       <ul className="flex flex-col gap-x0_5">
         {shown.map((it) => (
-          <li key={it.date} className="flex gap-x2 t3-regular">
+          <li key={it.id} className="flex gap-x2 t3-regular">
             <span className="w-[4.5rem] shrink-0 whitespace-nowrap t3-medium tabular-nums text-fg-neutral">
               {dateLabel(it.date)}
             </span>
+            <span className="shrink-0 t3-medium text-fg-neutral-subtle">{LUNCH_MEAL_LABEL[it.meal]}</span>
             <span className="min-w-0 text-fg-neutral-muted">{it.name.replace(/,/g, ", ")}</span>
           </li>
         ))}
@@ -572,7 +637,7 @@ function OrderItemsCell({ order }: { order: Order }) {
           onClick={() => setExpanded((v) => !v)}
           className="mt-x1 t3-medium text-fg-neutral-subtle hover:text-fg-neutral"
         >
-          {expanded ? "접기" : `외 ${hidden}일 더 보기`}
+          {expanded ? "접기" : `외 ${hidden}개 더 보기`}
         </button>
       )}
       {order.memo && (
@@ -587,7 +652,9 @@ function OrderItemsCell({ order }: { order: Order }) {
 function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [onlyUnpaid, setOnlyUnpaid] = useStickyState("lunch-orders:onlyUnpaid", false);
+  const pendingTotal = orders.filter((o) => o.paidStatus === "PENDING").length;
+  // 미입금이 있으면 미입금만 보기가 기본. 칩을 직접 누른 뒤에는 그 선택이 유지된다
+  const [onlyUnpaid, setOnlyUnpaid] = useStickyState("lunch-orders:onlyUnpaid", pendingTotal > 0);
   const [query, setQuery] = useStickyState("lunch-orders:query", "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -595,10 +662,7 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
   const [editBusy, startEditTransition] = useTransition();
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
 
-  const sortedMenus = useMemo(
-    () => menus.slice().sort((a, b) => a.date.localeCompare(b.date)),
-    [menus]
-  );
+  const sortedMenus = useMemo(() => menus.slice().sort(compareLunchSlot), [menus]);
   function startEdit(o: Order) {
     setEditingId(o.id);
     setEditSel(new Set(o.items.map((it) => it.menuId)));
@@ -615,7 +679,7 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
     startEditTransition(async () => {
       try {
         const res = await staffUpdateLunchOrderItems(orderId, [...editSel]);
-        toast.success(res.count === 0 ? "신청을 삭제했어요" : `${res.count}일로 수정했어요`);
+        toast.success(res.count === 0 ? "신청을 삭제했어요" : `도시락 ${res.count}개로 수정했어요`);
         setEditingId(null);
         router.refresh();
       } catch (e) {
@@ -624,9 +688,10 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
     });
   }
 
-  const rows = orders.filter(
-    (o) => (!onlyUnpaid || o.paidStatus === "PENDING") && matchesSearch(query, o.studentName)
-  );
+  // 입금했다고 알린 것 → 미입금 → 입금 완료(최근 확인한 것부터)
+  const rows = orders
+    .filter((o) => (!onlyUnpaid || o.paidStatus === "PENDING") && matchesSearch(query, o.studentName))
+    .sort(compareLunchOrdersForInbox);
   const selectablePending = rows.filter((o) => o.paidStatus === "PENDING");
   const allSelected =
     selectablePending.length > 0 && selectablePending.every((o) => selected.has(o.id));
@@ -697,7 +762,6 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
     });
   }
   const orderTotal = (o: Order) => o.items.reduce((s, it) => s + it.price, 0);
-  const pendingTotal = orders.filter((o) => o.paidStatus === "PENDING").length;
   const claimedCount = orders.filter(
     (o) => o.paidStatus === "PENDING" && o.depositClaimed
   ).length;
@@ -769,7 +833,7 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
                   />
                 </TableHead>
                 <TableHead>학생</TableHead>
-                <TableHead>신청 날짜</TableHead>
+                <TableHead>신청 날짜·식사</TableHead>
                 <TableHead className="text-right">금액</TableHead>
                 <TableHead>상태</TableHead>
                 <TableHead className="text-right">관리</TableHead>
@@ -798,9 +862,9 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
                         <TableRow className="bg-bg-layer-fill hover:bg-bg-layer-fill">
                           <TableCell colSpan={COLS} className="px-x5 py-x4">
                             <p className="mb-x3 t4-medium text-fg-neutral">
-                              신청 날짜 수정
+                              신청 내용 수정
                               <span className="ml-x2 t3-regular text-fg-neutral-subtle">
-                                포함할 날짜를 선택하세요
+                                포함할 날짜와 식사를 선택하세요
                               </span>
                             </p>
                             <div className="flex flex-wrap gap-x1_5">
@@ -812,7 +876,7 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
                                   title={m.closed ? "마감된 메뉴" : undefined}
                                   className={cn("tabular-nums", m.closed && "opacity-60")}
                                 >
-                                  {dateLabel(m.date)} {m.name}
+                                  {dateLabel(m.date)} {LUNCH_MEAL_LABEL[m.meal]} {m.name}
                                 </FilterChip>
                               ))}
                             </div>
@@ -822,7 +886,7 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
                               </Button>
                               <Button size="sm" onClick={() => saveEdit(o.id)} disabled={editBusy}>
                                 <Check />
-                                {editBusy ? "저장 중…" : `${editSel.size}일 저장`}
+                                {editBusy ? "저장 중…" : `${editSel.size}개 저장`}
                               </Button>
                             </div>
                           </TableCell>
@@ -843,7 +907,7 @@ function OrdersTab({ orders, menus }: { orders: Order[]; menus: Menu[] }) {
             <DialogTitle>신청 삭제</DialogTitle>
             <DialogDescription>
               {deleteTarget
-                ? `${deleteTarget.studentName} 학생의 신청(${deleteTarget.items.length}일)을 삭제할까요? 되돌릴 수 없어요.`
+                ? `${deleteTarget.studentName} 학생의 신청(${lunchMealCountLabel(deleteTarget.items)})을 삭제할까요? 되돌릴 수 없어요.`
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -911,7 +975,9 @@ function OrderRows({
         </TableCell>
         <TableCell className="align-top text-right">
           <p className="whitespace-nowrap t4-bold tabular-nums text-fg-neutral">{WON(total)}</p>
-          <p className="mt-x0_5 t3-regular tabular-nums text-fg-neutral-subtle">총 {o.items.length}일</p>
+          <p className="mt-x0_5 whitespace-nowrap t3-regular tabular-nums text-fg-neutral-subtle">
+            {lunchMealCountLabel(o.items)}
+          </p>
         </TableCell>
         <TableCell className="align-top">
           <div className="flex flex-col items-start gap-x1">
@@ -1144,7 +1210,10 @@ function LinksTab({
 
 // ─────────────────────────── 변경 요청 (히스토리 + 반영 답변) ───────────────────────────
 
+const DONE_REQUEST_PREVIEW = 5;
+
 function RequestsTab({ requests }: { requests: ChangeReq[] }) {
+  const [showAllDone, setShowAllDone] = useState(false);
   // 미처리(답변 없음) 먼저, 그다음 최신순
   const sorted = [...requests].sort((a, b) => {
     const ao = a.reply ? 1 : 0;
@@ -1153,6 +1222,9 @@ function RequestsTab({ requests }: { requests: ChangeReq[] }) {
     return b.createdAt.localeCompare(a.createdAt);
   });
   const openCount = requests.filter((c) => !c.reply).length;
+  // 답변 끝난 요청은 최근 5건만 — 나머지는 "더 보기"
+  const hiddenDone = Math.max(0, requests.length - openCount - DONE_REQUEST_PREVIEW);
+  const shown = showAllDone ? sorted : sorted.slice(0, sorted.length - hiddenDone);
 
   return (
     <Section
@@ -1175,11 +1247,25 @@ function RequestsTab({ requests }: { requests: ChangeReq[] }) {
           description="학부모가 신청 화면에서 변경을 요청하면 여기에 모여요."
         />
       ) : (
-        <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
-          {sorted.map((r) => (
-            <RequestRow key={r.id} req={r} />
-          ))}
-        </ul>
+        <>
+          <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
+            {shown.map((r) => (
+              <RequestRow key={r.id} req={r} />
+            ))}
+          </ul>
+          {hiddenDone > 0 && (
+            <div className="border-t border-stroke-neutral-muted p-x3 text-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={showAllDone}
+                onClick={() => setShowAllDone((v) => !v)}
+              >
+                {showAllDone ? "접기" : `답변한 요청 ${hiddenDone}건 더 보기`}
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </Section>
   );
@@ -1272,35 +1358,40 @@ function RequestRow({ req }: { req: ChangeReq }) {
 
 // ─────────────────────────── 배부 ───────────────────────────
 
-function DistributeTab({ menus, orders }: { menus: Menu[]; orders: Order[] }) {
+type DistributeSlot = Slot & {
+  menuName: string;
+  list: { itemId: string; studentName: string; grade: string; received: boolean }[];
+};
+
+function DistributeTab({ today, orders }: { today: string; orders: Order[] }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
+  const [showPast, setShowPast] = useState(false);
 
-  const paidItemsByDate = useMemo(() => {
-    const m = new Map<
-      string,
-      { itemId: string; studentName: string; grade: string; received: boolean }[]
-    >();
+  // (날짜, 식사)별 배부 명단 — 입금 확인된 신청만
+  const slots = useMemo(() => {
+    const m = new Map<string, DistributeSlot>();
     for (const o of orders) {
       if (o.paidStatus !== "PAID") continue;
       for (const it of o.items) {
-        const arr = m.get(it.date) ?? [];
-        arr.push({
+        const slot = m.get(slotKey(it)) ?? { date: it.date, meal: it.meal, menuName: it.name, list: [] };
+        slot.list.push({
           itemId: it.id,
           studentName: o.studentName,
           grade: o.grade,
           received: it.received,
         });
-        m.set(it.date, arr);
+        m.set(slotKey(it), slot);
       }
     }
-    return m;
+    for (const slot of m.values()) slot.list.sort((a, b) => a.studentName.localeCompare(b.studentName));
+    return [...m.values()].sort(compareLunchSlot);
   }, [orders]);
 
-  const dates = menus
-    .map((m) => m.date)
-    .filter((d) => paidItemsByDate.has(d))
-    .sort();
+  // 오늘과 그 이후만 기본으로(오늘이 맨 위), 지난 날짜는 접어 둔다(최근 날짜부터)
+  const dates = [...new Set(slots.map((s) => s.date))];
+  const upcoming = dates.filter((d) => d >= today);
+  const past = dates.filter((d) => d < today).reverse();
 
   function toggle(itemId: string, received: boolean) {
     startTransition(async () => {
@@ -1313,63 +1404,106 @@ function DistributeTab({ menus, orders }: { menus: Menu[]; orders: Order[] }) {
     });
   }
 
-  if (dates.length === 0)
+  if (slots.length === 0)
     return (
       <Section>
         <EmptyState
           icon={Package}
           title="배부할 도시락이 없어요"
-          description="입금 확인된 신청이 생기면 날짜별 배부 명단이 만들어져요."
+          description="입금 확인된 신청이 생기면 날짜·식사별 배부 명단이 만들어져요."
         />
       </Section>
     );
 
+  const renderDate = (d: string) => (
+    <Section
+      key={d}
+      variant="plain"
+      title={
+        <>
+          <span className="tabular-nums">{dateLabel(d)}</span>
+          {d === today && <StatusBadge tone="brand">오늘</StatusBadge>}
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 items-start gap-x4 lg:grid-cols-2">
+        {slots
+          .filter((slot) => slot.date === d)
+          .map((slot) => {
+            const got = slot.list.filter((s) => s.received).length;
+            const done = got === slot.list.length;
+            return (
+              <Section
+                key={slot.meal}
+                title={LUNCH_MEAL_LABEL[slot.meal]}
+                description={slot.menuName.replace(/,/g, ", ")}
+                actions={
+                  <StatusBadge tone={done ? "ok" : "gray"}>
+                    {got} / {slot.list.length} 배부
+                  </StatusBadge>
+                }
+                flush
+              >
+                <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
+                  {slot.list.map((s) => (
+                    <li key={s.itemId}>
+                      <label className="flex min-h-11 cursor-pointer items-center gap-x3 px-x5 py-x3 transition-colors hover:bg-bg-layer-default-pressed">
+                        <Checkbox
+                          checked={s.received}
+                          onCheckedChange={(c) => toggle(s.itemId, c === true)}
+                        />
+                        <span
+                          className={cn(
+                            "t4-medium",
+                            s.received ? "text-fg-neutral-subtle line-through" : "text-fg-neutral"
+                          )}
+                        >
+                          {s.studentName}
+                        </span>
+                        <span className="t3-regular text-fg-neutral-subtle">{s.grade}</span>
+                        {s.received && (
+                          <span className="ml-auto t3-medium text-fg-positive">받음</span>
+                        )}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            );
+          })}
+      </div>
+    </Section>
+  );
+
   return (
-    <div className="grid grid-cols-1 items-start gap-x4 lg:grid-cols-2">
-      {dates.map((d) => {
-        const list = (paidItemsByDate.get(d) ?? []).sort((a, b) =>
-          a.studentName.localeCompare(b.studentName)
-        );
-        const got = list.filter((s) => s.received).length;
-        const done = got === list.length;
-        return (
-          <Section
-            key={d}
-            title={<span className="tabular-nums">{dateLabel(d)}</span>}
-            actions={
-              <StatusBadge tone={done ? "ok" : "gray"}>
-                {got} / {list.length} 배부
-              </StatusBadge>
-            }
-            flush
-          >
-            <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
-              {list.map((s) => (
-                <li key={s.itemId}>
-                  <label className="flex cursor-pointer items-center gap-x3 px-x5 py-x3 transition-colors hover:bg-bg-layer-default-pressed">
-                    <Checkbox
-                      checked={s.received}
-                      onCheckedChange={(c) => toggle(s.itemId, c === true)}
-                    />
-                    <span
-                      className={cn(
-                        "t4-medium",
-                        s.received ? "text-fg-neutral-subtle line-through" : "text-fg-neutral"
-                      )}
-                    >
-                      {s.studentName}
-                    </span>
-                    <span className="t3-regular text-fg-neutral-subtle">{s.grade}</span>
-                    {s.received && (
-                      <span className="ml-auto t3-medium text-fg-positive">받음</span>
-                    )}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        );
-      })}
+    <div className="flex flex-col gap-x6">
+      {upcoming.length === 0 ? (
+        <Section>
+          <EmptyState
+            compact
+            icon={Package}
+            title="오늘부터 배부할 도시락이 없어요"
+            description="입금 확인된 신청이 생기면 날짜·식사별 배부 명단이 만들어져요."
+          />
+        </Section>
+      ) : (
+        upcoming.map(renderDate)
+      )}
+      {past.length > 0 && (
+        <>
+          <div className="text-center">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-expanded={showPast}
+              onClick={() => setShowPast((v) => !v)}
+            >
+              {showPast ? "지난 배부 접기" : `지난 배부 ${past.length}일 보기`}
+            </Button>
+          </div>
+          {showPast && past.map(renderDate)}
+        </>
+      )}
     </div>
   );
 }

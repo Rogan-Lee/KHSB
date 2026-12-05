@@ -13,6 +13,7 @@ import {
 import { countStaffTasksNeedingFeedback } from "@/lib/mobile-tasks";
 import { prisma } from "@/lib/prisma";
 import { isStaff } from "@/lib/roles";
+import { compareOpenTodos } from "@/lib/todo-order";
 
 // 직원 앱 홈(오늘) · 일정 · 내 할 일.
 // 홈은 여러 출처를 모으므로 항목별 실패를 허용한다 — 한 항목이 실패해도 나머지는 보여 주고,
@@ -141,8 +142,6 @@ async function mentorShifts(userId: string, dayOfWeek?: number) {
   }));
 }
 
-const TODO_PRIORITY_RANK: Record<string, number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
-
 async function myOpenTodos(userId: string) {
   const rows = await prisma.todo.findMany({
     where: {
@@ -160,16 +159,11 @@ async function myOpenTodos(userId: string) {
       authorId: true,
       authorName: true,
       assigneeId: true,
+      createdAt: true,
     },
   });
-  const sorted = rows.sort((a, b) => {
-    const ap = TODO_PRIORITY_RANK[a.priority] ?? 9;
-    const bp = TODO_PRIORITY_RANK[b.priority] ?? 9;
-    if (ap !== bp) return ap - bp;
-    const ad = a.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
-    const bd = b.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
-    return ad - bd;
-  });
+  // 웹 투두리스트와 같은 순서 — 기한이 가까운 순
+  const sorted = rows.sort(compareOpenTodos);
   return {
     total: sorted.length,
     items: sorted.slice(0, 5).map((t) => ({
@@ -321,7 +315,7 @@ export async function getMobileStaffToday(user: StaffUser, now = new Date()) {
       suggestions: off && badges ? badges.suggestions : null,
       tasksNeedFeedback: tasks ?? null,
       unreadMessages: badges ? badges.chats + badges.dm : null,
-      // 처리 안 한 학부모 요청 — 학생 지시 받은함 (직원 전체)
+      // 처리 안 한 학부모 요청 — 학부모 요청 받은함 (직원 전체)
       instructions: badges ? badges.instructions : null,
     },
     attendance: attendance

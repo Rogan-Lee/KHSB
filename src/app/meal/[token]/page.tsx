@@ -13,8 +13,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "점심 도시락 신청 · 강한선배 | KHSB",
-  description: "자녀의 점심 도시락을 신청하는 학부모 전용 페이지입니다.",
+  title: "도시락 신청 · 강한선배 | KHSB",
+  description: "자녀의 도시락(중식·석식)을 신청하는 학부모 전용 페이지입니다.",
 };
 
 export default async function ParentLunchPage({

@@ -63,6 +63,7 @@ import {
   type StudentHomeResponse,
 } from '@/lib/api/student-home';
 import { GIFT_EXCHANGE } from '@/features/student-life/points-sections';
+import { PeriodCard } from '@/features/student-home/period-card';
 import { FocusCard } from '@/features/student-focus/focus-card';
 import { TimerHomeCard } from '@/features/student-planner/timer';
 import { PLANNER_ROUTE, TodayPlanCard } from '@/features/student-planner/today-card';
@@ -99,7 +100,7 @@ export default function StudentHomeScreen() {
   const { isTablet } = useResponsive();
   const { data, error, isRefreshing, refresh, retry } =
     useMobileQuery<StudentHomeResponse>(STUDENT_HOME_PATH);
-  // 선생님 지시는 따로 불러온다 — 실패해도 홈은 그대로, 섹션만 숨긴다
+  // 선생님 전달 사항은 따로 불러온다 — 실패해도 홈은 그대로, 섹션만 숨긴다
   const instructions = useMobileQuery<StudentInstructionsResponse>(STUDENT_INSTRUCTIONS_PATH);
   // 입실 준비도 따로 — 안내 대상(show)일 때만 카드 + 첫 로그인 한 번 자동 열기
   const entry = useEntryOnboarding();
@@ -128,7 +129,7 @@ export default function StudentHomeScreen() {
           name={data.student.name || session?.displayName || '학생'}
           isTablet={isTablet}
           instructionsCard={
-            // 태블릿 두 칸 나누기가 빈 칸을 세지 않도록 확인할 지시가 없으면 아예 null
+            // 태블릿 두 칸 나누기가 빈 칸을 세지 않도록 확인할 전달 사항이 없으면 아예 null
             instructions.data?.unacked ? (
               <InstructionsHomeSection
                 key="instructions"
@@ -179,7 +180,7 @@ function HomeContent({
   data: StudentHomeResponse;
   name: string;
   isTablet: boolean;
-  /** 선생님 지시 — 확인 안 한 지시가 없으면 null */
+  /** 선생님 전달 사항 — 확인 안 한 것이 없으면 null */
   instructionsCard: ReactNode;
   /** 입실 준비 — 안내 대상이 아니면 null */
   entryCard: ReactNode;
@@ -344,8 +345,8 @@ function HomeContent({
           <ListRow
             href={LUNCH_ROUTE}
             leading={<IconTile icon={Utensils} tone="warn" />}
-            title="점심 도시락 신청"
-            description="먹을 날짜를 고르고 입금하면 확정돼요"
+            title="도시락 신청"
+            description="날짜별로 중식·석식을 고르고 입금하면 확정돼요"
           />
         )}
         {seasonal.examOpenCount > 0 && (
@@ -493,9 +494,10 @@ function HomeContent({
       </KpiRow>
     );
     // 포인트는 숫자 타일로 올라가고, 바로가기는 사이드바에 있어 가로에서는 뺀다(세로 레일엔 바로가기가 없음)
-    // 넓은 칸 맨 위는 선생님 지시 → 집중 모드 바로 시작 (집중 모드는 iOS 18+ 에서만 그려진다)
+    // 넓은 칸 맨 위는 선생님 전달 사항 → 집중 모드 바로 시작 (집중 모드는 iOS 18+ 에서만 그려진다)
     let left = [
       entryCard,
+      data.schedule ? <PeriodCard key="period" schedule={data.schedule} /> : null,
       instructionsCard,
       FOCUS_SUPPORTED ? <FocusCard key="focus" /> : null,
       <TimerHomeCard key="timer" />,
@@ -530,6 +532,7 @@ function HomeContent({
     <Stack>
       {greetingBlock}
       {entryCard}
+      <PeriodCard schedule={data.schedule} />
       {instructionsCard}
       <FocusCard />
       <TimerHomeCard />

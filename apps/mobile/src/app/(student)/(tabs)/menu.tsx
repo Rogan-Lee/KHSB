@@ -181,8 +181,8 @@ function MenuContent({
     },
     {
       href: INSTRUCTIONS_ROUTE,
-      label: '선생님 지시',
-      description: '선생님이 보낸 지시를 확인해요',
+      label: '선생님 전달 사항',
+      description: '선생님이 보낸 할 일을 확인해요',
       icon: ClipboardList,
       tone: 'violet',
       badge: badges.instructions ?? 0,
@@ -218,7 +218,7 @@ function MenuContent({
   if (FOCUS_SUPPORTED)
     life.push({ href: FOCUS_ROUTE, label: '집중 모드', description: '공부할 때 딴짓 앱 잠그기', icon: Lock, tone: 'brand' });
   if (seasonal.lunchOpen)
-    life.push({ href: LUNCH_ROUTE, label: '점심 도시락', icon: Utensils, tone: 'warn', value: '신청 가능' });
+    life.push({ href: LUNCH_ROUTE, label: '도시락', icon: Utensils, tone: 'warn', value: '신청 가능' });
   if (seasonal.examOpenCount > 0)
     life.push({
       href: EXAMS_ROUTE,

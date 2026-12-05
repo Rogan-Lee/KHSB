@@ -6,7 +6,7 @@ import { Button, color, space, Text, toast } from '@/design';
 import { formatBubbleTime } from '@/features/student-comm/format';
 import { ackInstruction, type StudentInstruction } from '@/lib/api/instructions';
 
-// 선생님 지시 한 건 — 지시 화면 카드와 홈 "선생님 지시" 섹션이 같이 쓴다.
+// 선생님 전달 사항 한 건 — 전달 사항 화면 카드와 홈 "선생님 전달 사항" 섹션이 같이 쓴다.
 // 서버 응답에는 학부모 요청 여부가 없다 — 학생에게는 보낸 선생님 이름만 보여 준다.
 
 /** "김조교 선생님 · 오후 2:10" (오늘이 아니면 "3월 5일 오후 2:10") */

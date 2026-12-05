@@ -1,4 +1,4 @@
-// 학생 지시 문장 규칙 — 서버(src/lib/student-instructions.ts)와 웹 화면이 같이 쓴다 (DB·AI 의존 없음).
+// 전달 사항 문장 규칙 — 서버(src/lib/student-instructions.ts)와 웹 화면이 같이 쓴다 (DB·AI 의존 없음).
 // 앱은 apps/mobile/src/lib/api/instructions.ts 에 같은 규칙을 둔다.
 
 export const INSTRUCTION_MAX_LEN = 500;

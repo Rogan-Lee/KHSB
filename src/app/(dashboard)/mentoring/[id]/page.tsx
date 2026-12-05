@@ -20,7 +20,8 @@ import { MentoringStatusBadge } from "@/components/mentoring/mentoring-status";
 import { getStudentStudyAnalysis } from "@/actions/reports";
 import { PencilLine, UserRound } from "lucide-react";
 import { CountBadge, DescriptionList, EmptyState, PageHeader, Section, StatusBadge } from "@/components/backoffice/ui";
-import { isStaff } from "@/lib/roles";
+import { isFullAccess, isStaff } from "@/lib/roles";
+import { canAccessRecording, groupTakes } from "@/lib/mentoring-recording";
 import { requireDashboardSession } from "../../_lib/page-guard";
 
 export default async function MentoringDetailPage({
@@ -32,7 +33,7 @@ export default async function MentoringDetailPage({
 }) {
   // 오프라인 멘토링 업무 — /mentoring 목록과 같은 기준 (온라인 전용 역할 제외).
   // getStudentStudyAnalysis 는 자체 인증 없이 이 라우트의 보호에 의존한다.
-  await requireDashboardSession(isStaff);
+  const session = await requireDashboardSession(isStaff);
 
   const { id } = await params;
   const { from, studentId: rawFromStudentId } = await searchParams;
@@ -63,6 +64,20 @@ export default async function MentoringDetailPage({
   });
 
   if (!mentoring) notFound();
+
+  // 녹음 — mentoring 은 통째로 클라이언트 폼에 넘어가므로 include 하지 않고 따로 읽는다.
+  // 들을 수 있는 녹음만 넘기고(원장·총괄 멘토·담당 멘토·녹음한 본인), 음성 주소(url)는 읽지 않는다.
+  const viewer = session.user;
+  const recordingSegments = await prisma.mentoringRecordingSegment.findMany({
+    where: { mentoringId: id },
+    select: {
+      id: true, takeId: true, seq: true, durationSec: true, transcript: true,
+      recordedById: true, recordedByName: true, createdAt: true,
+    },
+  });
+  const recordings = groupTakes(
+    recordingSegments.filter((r) => canAccessRecording(viewer, mentoring.mentorId, r.recordedById)),
+  );
 
   const evtFrom = new Date(); evtFrom.setMonth(evtFrom.getMonth() - 3);
   const evtTo = new Date(); evtTo.setMonth(evtTo.getMonth() + 3);
@@ -265,6 +280,9 @@ export default async function MentoringDetailPage({
                 previousMentoring={previousMentoring}
                 photos={mentoring.photos}
                 backUrl={backUrl}
+                recordings={recordings}
+                viewerId={viewer.id}
+                canDeleteAnyRecording={isFullAccess(viewer.role)}
               />
             </Section>
           </TabsContent>

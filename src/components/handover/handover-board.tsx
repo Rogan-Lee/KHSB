@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Pager } from "@/components/ui/pager";
 import {
   Pin, PinOff, CheckCircle2, Trash2, Eye, ListChecks, Users, CheckSquare,
-  ChevronLeft, ChevronRight, Inbox, CalendarCheck,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Inbox, CalendarCheck,
 } from "lucide-react";
 import { cn, DAY_NAMES, matchesSearch, todayKST } from "@/lib/utils";
+import { isSentToMe, isUnconfirmed, parseRecipients } from "@/lib/handover-list";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { deleteHandover, markHandoverRead, togglePin, toggleHandoverTask, recordHandoverView } from "@/actions/handover";
 import { toggleRoutineCompletion } from "@/actions/checklist-templates";
@@ -20,6 +21,7 @@ import { DateRangeToolbar } from "@/components/ui/date-range-toolbar";
 import {
   Avatar,
   EmptyState,
+  FilterChip,
   ListItem,
   SearchField,
   Section,
@@ -42,6 +44,14 @@ type RoutineTemplate = { id: string; title: string; shiftType: string; days: str
 
 const SHIFT_ORDER = ["ALL", "OPEN", "CLOSE"];
 
+// 목록 위 칩 — 조회 범위(서버)는 그대로 두고 화면에서만 거른다
+type ListFilter = "ALL" | "UNREAD" | "MINE";
+const LIST_TITLE: Record<ListFilter, string> = {
+  ALL: "전체 인수인계",
+  UNREAD: "미확인 인수인계",
+  MINE: "나에게 온 인수인계",
+};
+
 interface Props {
   initialHandovers: Handover[];
   staffList: Staff[];
@@ -53,7 +63,7 @@ interface Props {
   completedToday: string[];
   /** 오늘 날짜 ISO(YYYY-MM-DD, KST) */
   todayIso: string;
-  /** 서버 조회 범위 (URL ?from=&to=). 기본 최근 30일~(가장 늦은 인수인계·오늘) */
+  /** 서버 조회 범위 (URL ?from=&to=). 기본은 전체 — 가장 이른 인수인계 ~ (가장 늦은 인수인계·오늘 중 늦은 날) */
   initialDateFrom: string;
   initialDateTo: string;
 }
@@ -107,8 +117,8 @@ function HandoverSummaryCard({ h, currentUserId, onDelete, onRead, onTogglePin, 
   const checkedCount = h.checklist.filter((c) => c.isChecked).length;
   const completedTasks = h.tasks.filter((t) => t.isCompleted).length;
 
-  const recipientIds: string[] = h.recipientId ? (() => { try { const p = JSON.parse(h.recipientId); return Array.isArray(p) ? p : [h.recipientId]; } catch { return [h.recipientId]; } })() : [];
-  const recipientNames: string[] = h.recipientName ? (() => { try { const p = JSON.parse(h.recipientName); return Array.isArray(p) ? p : [h.recipientName]; } catch { return [h.recipientName]; } })() : [];
+  const recipientIds = parseRecipients(h.recipientId);
+  const recipientNames = parseRecipients(h.recipientName);
   const isRecipient = recipientIds.includes(currentUserId);
   const needsMyConfirm = isRecipient && !isRead;
   const confirmedCount = recipientIds.filter((rid) => h.reads.some((r) => r.userId === rid && r.confirmedAt != null)).length;
@@ -250,15 +260,24 @@ function HandoverSummaryCard({ h, currentUserId, onDelete, onRead, onTogglePin, 
 }
 
 // ── Main board ────────────────────────────────────────────────────────────────
-export function HandoverBoard({ initialHandovers, staffList, currentUserId, currentUserName, currentUserRole, templates, completedToday, todayIso, initialDateFrom, initialDateTo }: Props) {
+export function HandoverBoard({ initialHandovers, staffList, currentUserId, currentUserName, templates, completedToday, todayIso, initialDateFrom, initialDateTo }: Props) {
   const [handovers, setHandovers] = useState<Handover[]>(initialHandovers);
-  // initialHandovers가 바뀌면 (searchParams 변경 시) 상태 동기화
-  useEffect(() => { setHandovers(initialHandovers); }, [initialHandovers]);
   const [isPending, startTransition] = useTransition();
 
   // 오늘의 루틴 완료 상태 (templateId Set)
   const [completed, setCompleted] = useState<Set<string>>(() => new Set(completedToday));
-  useEffect(() => { setCompleted(new Set(completedToday)); }, [completedToday]);
+
+  // 서버에서 새로 받으면(조회 기간 변경·새로고침) 화면 상태를 그 값으로 맞춘다 — 렌더 중 동기화(effect 불필요)
+  const [seenHandovers, setSeenHandovers] = useState(initialHandovers);
+  if (seenHandovers !== initialHandovers) {
+    setSeenHandovers(initialHandovers);
+    setHandovers(initialHandovers);
+  }
+  const [seenCompleted, setSeenCompleted] = useState(completedToday);
+  if (seenCompleted !== completedToday) {
+    setSeenCompleted(completedToday);
+    setCompleted(new Set(completedToday));
+  }
   // 할 일 추가 모달
   const [todoModalOpen, setTodoModalOpen] = useState(false);
 
@@ -285,6 +304,8 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
 
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [query, setQuery] = useStickyState("handover:query", "");
+  const [filter, setFilter] = useStickyState<ListFilter>("handover:filter", "ALL");
+  const [showDoneTasks, setShowDoneTasks] = useStickyState("handover:showDoneTasks", false);
 
   // 정렬: 고정 먼저 → 날짜(최신) → 작성시각(최신)
   const sorted = [...handovers].sort((a, b) => {
@@ -293,30 +314,38 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
   });
   const pinned = sorted.filter((h) => h.isPinned);
   const byDate = sorted.filter((h) => !h.isPinned);
-  const ordered = [...pinned, ...byDate].filter((h) =>
+  const searched = [...pinned, ...byDate].filter((h) =>
     matchesSearch(query, h.content, h.authorName, h.recipientName, ...h.tasks.map((t) => t.title)),
   );
-  const unreadCount = handovers.filter((h) => h.authorId !== currentUserId && !h.reads.some((r) => r.userId === currentUserId && r.confirmedAt != null)).length;
+  // 칩 숫자는 누르면 나올 건수 — 검색어가 있으면 그 안에서 센다
+  const byFilter: Record<ListFilter, Handover[]> = {
+    ALL: searched,
+    UNREAD: searched.filter((h) => isUnconfirmed(h, currentUserId)),
+    MINE: searched.filter((h) => isSentToMe(h, currentUserId)),
+  };
+  const ordered = byFilter[filter] ?? searched;
+  // 요약의 미확인은 조회 기간 전체 기준 (칩과 같은 판정, 검색어만 반영하지 않는다)
+  const unreadCount = handovers.filter((h) => isUnconfirmed(h, currentUserId)).length;
 
-  // 좌우로 넘겨보는 포커스 뷰어 인덱스
+  // 좌우로 넘겨보는 포커스 뷰어 인덱스 — 목록이 줄어들면(검색·칩·삭제·확인) 렌더 시점에 범위 안으로 맞춘다
   const [focusedIndex, setFocusedIndex] = useState(0);
-  useEffect(() => {
-    setFocusedIndex((i) => Math.min(Math.max(0, i), Math.max(0, ordered.length - 1)));
-  }, [ordered.length]);
-  const focused = ordered[focusedIndex];
+  const focusedIdx = Math.min(focusedIndex, Math.max(0, ordered.length - 1));
+  const focused = ordered[focusedIdx];
+  const focusedId = focused?.id;
 
-  // 5개씩 페이지네이션 리스트
+  // 5개씩 페이지네이션 리스트 (쪽 번호도 같은 방식으로 범위 안에 둔다)
   const PAGE_SIZE = 5;
   const [listPage, setListPage] = useState(0);
   const pageCount = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE));
-  useEffect(() => { setListPage((p) => Math.min(p, pageCount - 1)); }, [pageCount]);
+  const page = Math.min(listPage, pageCount - 1);
   function search(q: string) { setQuery(q); setListPage(0); setFocusedIndex(0); }
+  function changeFilter(next: ListFilter) { setFilter(next); setListPage(0); setFocusedIndex(0); }
 
   // 뷰어에 뜬 인수인계는 "열람(봤음)" 로그 자동 기록 (confirmedAt 은 건드리지 않음)
   const viewedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!focused || viewedRef.current.has(focused.id)) return;
-    const id = focused.id;
+    if (!focusedId || viewedRef.current.has(focusedId)) return;
+    const id = focusedId;
     viewedRef.current.add(id);
     recordHandoverView(id)
       .then(() => setHandovers((prev) => prev.map((it) =>
@@ -325,7 +354,7 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
           : { ...it, reads: [...it.reads, { userId: currentUserId, userName: currentUserName, readAt: new Date(), confirmedAt: null }] }
       )))
       .catch(() => {});
-  }, [focused?.id, currentUserId, currentUserName]);
+  }, [focusedId, currentUserId, currentUserName]);
 
   // 리스트 행 클릭 → 뷰어로 포커스 (해당 페이지도 이동)
   function focusHandover(id: string) {
@@ -365,6 +394,8 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
             : [...item.reads, { userId: currentUserId, userName: currentUserName, readAt: new Date(), confirmedAt: new Date() }];
           return { ...item, reads };
         }));
+        // "미확인" 칩에서는 확인한 글이 목록에서 바로 빠지므로 처리됐다는 것을 알려 준다
+        toast.success("확인 완료");
       }
       catch { toast.error("확인 처리 실패"); }
     });
@@ -379,11 +410,31 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
 
   const hasAny = ordered.length > 0;
 
-  // 나에게 배정된 인수인계 할 일
+  // 나에게 배정된 인수인계 할 일 — 남은 일을 먼저 보이고 끝낸 일은 접어 둔다
   type MyTask = HandoverTask & { handoverAuthorName: string; handoverDate: Date };
   const myTasks: MyTask[] = handovers
     .flatMap((h) => h.tasks.filter((t) => t.assigneeId === currentUserId).map((t) => ({ ...t, handoverAuthorName: h.authorName, handoverDate: h.date })));
-  const myTasksDone = myTasks.filter((t) => t.isCompleted).length;
+  const myOpenTasks = myTasks.filter((t) => !t.isCompleted);
+  const myDoneTasks = myTasks.filter((t) => t.isCompleted);
+  const renderMyTask = (t: MyTask) => (
+    <li key={t.id}>
+      <CheckRow
+        checked={t.isCompleted}
+        onToggle={() => handleToggleTask(t.id)}
+        disabled={isPending}
+        title={t.title}
+        description={
+          <>
+            {t.content && <span className="mb-x0_5 block text-fg-neutral-muted">{t.content}</span>}
+            <span>
+              {t.handoverAuthorName} · {new Date(t.handoverDate).toLocaleDateString("ko-KR", { month: "short", day: "numeric" })}
+              {t.isCompleted && t.completedAt && <span className="ml-x1 text-fg-positive">완료</span>}
+            </span>
+          </>
+        }
+      />
+    </li>
+  );
 
   // 오늘의 루틴
   const todayDow = todayKST().getUTCDay();
@@ -431,15 +482,44 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
         {/* min-w-0: grid item 기본 min-width:auto 때문에 긴 본문(코드블록 등)이 안 줄어들어
             오른쪽 루틴 패널을 화면 밖으로 밀어내는(overflow-clip 로 잘림) 문제 방지 */}
         <div className="flex min-w-0 flex-col gap-x4">
+          <div className="flex flex-wrap gap-x2">
+            <FilterChip selected={filter === "ALL"} count={byFilter.ALL.length} onClick={() => changeFilter("ALL")}>
+              전체
+            </FilterChip>
+            <FilterChip selected={filter === "UNREAD"} count={byFilter.UNREAD.length} onClick={() => changeFilter("UNREAD")}>
+              미확인
+            </FilterChip>
+            <FilterChip selected={filter === "MINE"} count={byFilter.MINE.length} onClick={() => changeFilter("MINE")}>
+              나에게 온 것
+            </FilterChip>
+          </div>
+
           {!hasAny ? (
             <Section>
-              {handovers.length > 0 ? (
-                <EmptyState icon={Inbox} title="검색 결과가 없어요" />
-              ) : (
+              {handovers.length === 0 ? (
                 <EmptyState
                   icon={Inbox}
                   title="이 기간에 남긴 인수인계가 없어요"
                   description={"오늘 근무 내용을 남기면 다음 근무자가 바로 확인할 수 있어요.\n조회 기간을 바꿔 볼 수도 있어요."}
+                />
+              ) : searched.length === 0 ? (
+                <EmptyState icon={Inbox} title="검색 결과가 없어요" />
+              ) : (
+                <EmptyState
+                  icon={Inbox}
+                  title={filter === "UNREAD" ? "미확인 인수인계가 없어요" : "나에게 온 인수인계가 없어요"}
+                  description={
+                    query.trim()
+                      ? "검색어를 지우거나 다른 칩을 눌러 보세요."
+                      : filter === "UNREAD"
+                        ? "다른 사람이 남긴 인수인계를 모두 확인했어요."
+                        : "받는 사람에 내가 들어 있는 인수인계만 여기에 보여요."
+                  }
+                  action={
+                    <Button variant="outline" onClick={() => changeFilter("ALL")}>
+                      전체 보기
+                    </Button>
+                  }
                 />
               )}
             </Section>
@@ -449,7 +529,7 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
               <Section
                 title={
                   <span className="tabular-nums">
-                    {focusedIndex + 1}
+                    {focusedIdx + 1}
                     <span className="t6-regular text-fg-neutral-subtle"> / {ordered.length}</span>
                   </span>
                 }
@@ -459,8 +539,8 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
                     <Button
                       variant="outline"
                       size="icon"
-                      onClick={() => setFocusedIndex((i) => Math.max(0, i - 1))}
-                      disabled={focusedIndex === 0}
+                      onClick={() => setFocusedIndex(Math.max(0, focusedIdx - 1))}
+                      disabled={focusedIdx === 0}
                       aria-label="이전 인수인계"
                     >
                       <ChevronLeft />
@@ -468,8 +548,8 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
                     <Button
                       variant="outline"
                       size="icon"
-                      onClick={() => setFocusedIndex((i) => Math.min(ordered.length - 1, i + 1))}
-                      disabled={focusedIndex >= ordered.length - 1}
+                      onClick={() => setFocusedIndex(Math.min(ordered.length - 1, focusedIdx + 1))}
+                      disabled={focusedIdx >= ordered.length - 1}
                       aria-label="다음 인수인계"
                     >
                       <ChevronRight />
@@ -483,12 +563,11 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
                 )}
               </Section>
 
-              {/* 전체 리스트 — 5개씩 페이지네이션 (행 클릭 시 위 뷰어로) */}
-              <Section title="전체 인수인계" count={ordered.length} flush>
+              {/* 리스트 — 5개씩 페이지네이션 (행 클릭 시 위 뷰어로) */}
+              <Section title={LIST_TITLE[filter] ?? LIST_TITLE.ALL} count={ordered.length} flush>
                 <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
-                  {ordered.slice(listPage * PAGE_SIZE, listPage * PAGE_SIZE + PAGE_SIZE).map((h) => {
-                    const gi = ordered.findIndex((x) => x.id === h.id);
-                    const isFocused = gi === focusedIndex;
+                  {ordered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE).map((h) => {
+                    const isFocused = h.id === focusedId;
                     const iRead = h.reads.some((r) => r.userId === currentUserId && r.confirmedAt != null);
                     const iViewed = h.reads.some((r) => r.userId === currentUserId);
                     const isNew = !iRead && h.authorId !== currentUserId;
@@ -522,7 +601,7 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
                   })}
                 </ul>
                 <Pager
-                  page={listPage}
+                  page={page}
                   pageCount={pageCount}
                   onPage={setListPage}
                   className="border-t border-stroke-neutral-muted px-x5 py-x3"
@@ -535,36 +614,37 @@ export function HandoverBoard({ initialHandovers, staffList, currentUserId, curr
         {/* RIGHT -- my tasks */}
         <div className="flex min-w-0 flex-col gap-x4">
           {myTasks.length > 0 && (
-            <Section
-              title="내가 받은 할 일"
-              actions={
-                <StatusBadge tone={myTasksDone === myTasks.length ? "ok" : "gray"}>
-                  {myTasksDone}/{myTasks.length} 완료
-                </StatusBadge>
-              }
-              flush
-            >
-              <ul className="max-h-72 divide-y divide-stroke-neutral-muted overflow-y-auto border-t border-stroke-neutral-muted">
-                {myTasks.map((t) => (
-                  <li key={t.id}>
-                    <CheckRow
-                      checked={t.isCompleted}
-                      onToggle={() => handleToggleTask(t.id)}
-                      disabled={isPending}
-                      title={t.title}
-                      description={
-                        <>
-                          {t.content && <span className="mb-x0_5 block text-fg-neutral-muted">{t.content}</span>}
-                          <span>
-                            {t.handoverAuthorName} · {new Date(t.handoverDate).toLocaleDateString("ko-KR", { month: "short", day: "numeric" })}
-                            {t.isCompleted && t.completedAt && <span className="ml-x1 text-fg-positive">완료</span>}
-                          </span>
-                        </>
-                      }
-                    />
-                  </li>
-                ))}
-              </ul>
+            <Section title="내가 받은 할 일" count={myOpenTasks.length} flush>
+              {myOpenTasks.length === 0 ? (
+                <p className="border-t border-stroke-neutral-muted px-x5 py-x4 t4-regular text-fg-neutral-subtle">
+                  남은 할 일이 없어요
+                </p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-stroke-neutral-muted overflow-y-auto border-t border-stroke-neutral-muted">
+                  {myOpenTasks.map(renderMyTask)}
+                </ul>
+              )}
+              {myDoneTasks.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowDoneTasks((open) => !open)}
+                    aria-expanded={showDoneTasks}
+                    className="flex min-h-11 w-full items-center justify-between gap-x2 border-t border-stroke-neutral-muted px-x5 t3-medium text-fg-neutral-subtle transition-colors hover:bg-bg-layer-default-pressed focus-visible:outline-2 focus-visible:outline-stroke-focus-ring"
+                  >
+                    <span className="tabular-nums">완료 {myDoneTasks.length}개</span>
+                    <span className="inline-flex items-center gap-x1">
+                      {showDoneTasks ? "접기" : "펼치기"}
+                      {showDoneTasks ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
+                    </span>
+                  </button>
+                  {showDoneTasks && (
+                    <ul className="max-h-72 divide-y divide-stroke-neutral-muted overflow-y-auto border-t border-stroke-neutral-muted">
+                      {myDoneTasks.map(renderMyTask)}
+                    </ul>
+                  )}
+                </>
+              )}
             </Section>
           )}
 

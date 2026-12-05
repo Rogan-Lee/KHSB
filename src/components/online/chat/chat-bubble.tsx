@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Download, FileText } from "lucide-react";
 import type { ChatAttachment } from "@/actions/online/portal-chat";
 import { Avatar } from "@/components/portal/ui";
@@ -36,6 +36,8 @@ export function ChatBubble({
   showTime = true,
   authorLabel,
   variant = "default",
+  card,
+  avatar,
 }: {
   message: ChatMessageView;
   viewer: "STUDENT" | "STAFF";
@@ -44,6 +46,10 @@ export function ChatBubble({
   authorLabel?: string;
   /** "portal" = 학생 포털 SEED Design 스타일. 기본값은 직원 화면 그대로. */
   variant?: "default" | "portal";
+  /** 글 말풍선 대신 그릴 것 (가족 톡방 자동 안내 카드). 직원 화면에서만 쓴다 */
+  card?: ReactNode;
+  /** 이름 첫 글자 대신 그릴 아바타 (가족 톡방 캐릭터). 직원 화면에서만 쓴다 */
+  avatar?: ReactNode;
 }) {
   const isMine = message.senderType === viewer;
   const align = isMine ? "items-end" : "items-start";
@@ -119,7 +125,8 @@ export function ChatBubble({
           ))}
         </div>
       )}
-      {message.content && (
+      {card}
+      {!card && message.content && (
         <div
           className={cn(
             "whitespace-pre-wrap break-words rounded-r4 px-x3_5 py-x2_5 t4-regular",
@@ -148,7 +155,7 @@ export function ChatBubble({
   return (
     <div className="flex w-full items-start gap-x2">
       {showAvatar ? (
-        <ChatAvatar name={message.senderName ?? "?"} />
+        (avatar ?? <ChatAvatar name={message.senderName ?? "?"} />)
       ) : (
         <span className="w-x8 shrink-0" aria-hidden />
       )}

@@ -5,6 +5,8 @@ import { StyleSheet, View } from 'react-native';
 import {
   Badge,
   Button,
+  Chip,
+  ChipGroup,
   color,
   confirm,
   Divider,
@@ -17,22 +19,28 @@ import {
   toast,
 } from '@/design';
 
-import type { LunchAdapter, LunchData, LunchMenu } from './adapter';
+import { savedMealCount, type LunchAdapter, type LunchData, type LunchMenu } from './adapter';
 import { LunchFrame } from './frame';
 import {
+  compareSlot,
   daysBetween,
   deadlineOf,
   dowLabel,
   kstTodayKey,
+  MEAL_LABEL,
+  MEALS,
   mdLabel,
+  mealCountLabel,
+  menuSpokenLabel,
   weekStartOf,
   won,
   ymdLabel,
 } from './format';
 
 /**
- * 도시락 신청 — 신청할 수 있는 주를 한 화면에 모두 펼쳐 두고, 주마다 "모두 선택" 한 번으로 고른다.
- * 웹 OrderView 와 같은 규칙: 결제 완료·마감(잠긴 주) 날짜는 선택 불가, 선택을 비우고 저장하면 신청 취소.
+ * 도시락 신청 — 신청할 수 있는 주를 한 화면에 모두 펼쳐 두고, 날짜마다 그날 등록된 식사(중식·석식)를 따로 고른다.
+ * 주마다 "모두 선택" 한 번으로, 중식·석식이 둘 다 있는 주는 식사별로도 한 번에 고른다.
+ * 웹 OrderView 와 같은 규칙: 결제 완료·마감(잠긴 주) 메뉴는 선택 불가, 선택을 비우고 저장하면 신청 취소.
  */
 export function LunchOrderView({
   adapter,
@@ -58,16 +66,17 @@ export function LunchOrderView({
   const [busy, setBusy] = useState(false);
   const today = kstTodayKey();
 
-  // 주 단위로 묶기 — 신청 가능한 날이 하나라도 있는 주만 펼치고, 전부 마감된 주는 아래 한 줄 안내로
+  // 주 단위로 묶기 — 신청 가능한 메뉴가 하나라도 있는 주만 펼치고, 전부 마감된 주는 아래 한 줄 안내로
   const weeks = useMemo(() => {
     const map = new Map<string, LunchMenu[]>();
-    for (const m of [...menus].sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const m of [...menus].sort(compareSlot)) {
       const w = weekStartOf(m.date);
       map.set(w, [...(map.get(w) ?? []), m]);
     }
     return [...map.entries()].map(([monday, items]) => ({
       monday,
       items,
+      dates: [...new Set(items.map((m) => m.date))],
       selectable: items.filter((m) => !m.locked && !paidSet.has(m.id)),
       hasPaid: items.some((m) => paidSet.has(m.id)),
     }));
@@ -118,8 +127,8 @@ export function LunchOrderView({
     }
     setBusy(true);
     try {
-      const res = await adapter.saveOrder([...selected], memo);
-      toast(res.count === 0 ? '신청을 취소했어요' : `${res.count}일 신청했어요`, 'success');
+      const count = savedMealCount(await adapter.saveOrder([...selected], memo));
+      toast(count === 0 ? '신청을 취소했어요' : `도시락 ${count}개 신청 완료`, 'success');
       onSaved();
     } catch (e) {
       toast(e instanceof Error ? e.message : '신청하지 못했어요', 'error');
@@ -133,14 +142,14 @@ export function LunchOrderView({
       <View style={{ gap: space.x2_5 }}>
         <View style={s.sumLine}>
           <Text variant="t4-medium" color="neutralMuted" tabular>
-            {selected.size}일 선택
+            선택한 도시락 {selected.size}개
           </Text>
-          <Text variant="t6-bold" tabular>
-            {won(total)}
+          <Text variant="t4-regular" color="neutralSubtle" tabular>
+            {mealCountLabel(selectedMenus)}
           </Text>
         </View>
         <Button variant="primary" size="xl" block loading={busy} onPress={submit}>
-          {hadPending ? '신청 내용 저장하기' : '신청하기'}
+          {`${selected.size}개 · ${won(total)} ${hadPending ? '저장하기' : '신청하기'}`}
         </Button>
       </View>
     ) : hadPending ? (
@@ -149,7 +158,7 @@ export function LunchOrderView({
       </Button>
     ) : (
       <Button variant="primary" size="xl" block disabled>
-        먹을 날짜를 골라 주세요
+        도시락을 골라 주세요
       </Button>
     );
 
@@ -168,7 +177,7 @@ export function LunchOrderView({
       onRefresh={onRefresh}
       onBack={onBack}>
       <View style={{ gap: space.x1_5, paddingTop: space.x2 }}>
-        <Text variant="t9-bold">먹을 날짜를 골라 주세요</Text>
+        <Text variant="t9-bold">먹을 날짜와 식사를 골라 주세요</Text>
         <Text variant="t4-regular" color="neutralSubtle">
           {meta.join(' · ')}
         </Text>
@@ -192,7 +201,7 @@ export function LunchOrderView({
           {openWeeks.length > 1 && allSelectable.length > 0 && (
             <View style={s.allRow}>
               <Text variant="t4-regular" color="neutralSubtle">
-                신청할 수 있는 날 {allSelectable.length}일
+                신청할 수 있는 도시락 {allSelectable.length}개
               </Text>
               <Button
                 variant="weak"
@@ -206,6 +215,10 @@ export function LunchOrderView({
           {openWeeks.map((w, wi) => {
             const allOn = w.selectable.length > 0 && w.selectable.every((m) => selected.has(m.id));
             const last = w.items[w.items.length - 1].date;
+            // 중식·석식이 둘 다 열린 주 — 한 가지만 먹는 학생이 한 번에 고를 수 있게 식사별 선택을 둔다
+            const byMeal = MEALS.map((meal) => w.selectable.filter((m) => m.meal === meal)).filter(
+              (list) => list.length > 0,
+            );
             return (
               <Fragment key={w.monday}>
                 {wi > 0 && <View style={s.weekGap} />}
@@ -224,16 +237,36 @@ export function LunchOrderView({
                       </Button>
                     )}
                   </View>
+                  {byMeal.length > 1 && (
+                    <ChipGroup>
+                      {byMeal.map((list) => {
+                        const on = list.every((m) => selected.has(m.id));
+                        return (
+                          <Chip key={list[0].meal} size="sm" selected={on} onPress={() => setMany(list, !on)}>
+                            {`${MEAL_LABEL[list[0].meal]} 전체`}
+                          </Chip>
+                        );
+                      })}
+                    </ChipGroup>
+                  )}
                   <View>
-                    {w.items.map((m, i) => (
-                      <Fragment key={m.id}>
-                        {i > 0 && <Divider style={{ marginLeft: 38 }} />}
-                        <DayRow
-                          menu={m}
-                          checked={selected.has(m.id)}
-                          paid={paidSet.has(m.id)}
-                          onToggle={() => toggle(m)}
-                        />
+                    {w.dates.map((date, i) => (
+                      <Fragment key={date}>
+                        {i > 0 && <Divider />}
+                        <Text variant="t4-bold" color="neutralMuted" style={s.dateLabel}>
+                          {`${mdLabel(date)} (${dowLabel(date)})`}
+                        </Text>
+                        {w.items
+                          .filter((m) => m.date === date)
+                          .map((m) => (
+                            <MealRow
+                              key={m.id}
+                              menu={m}
+                              checked={selected.has(m.id)}
+                              paid={paidSet.has(m.id)}
+                              onToggle={() => toggle(m)}
+                            />
+                          ))}
                       </Fragment>
                     ))}
                   </View>
@@ -283,8 +316,8 @@ export function LunchOrderView({
   );
 }
 
-/** 날짜 한 줄 — 체크 · 날짜/메뉴 · 가격. 결제 완료는 비활성 */
-function DayRow({
+/** 식사 한 줄 — 체크 · 식사/메뉴 · 가격. 결제 완료·마감은 비활성 */
+function MealRow({
   menu,
   checked,
   paid,
@@ -305,7 +338,7 @@ function DayRow({
       pressedBg
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on || paid, disabled }}
-      accessibilityLabel={`${ymdLabel(menu.date)}, ${menu.name}, ${won(menu.price)}${paid ? ', 결제 완료' : menu.locked ? ', 마감' : ''}`}
+      accessibilityLabel={menuSpokenLabel(menu, paid ? '결제 완료' : menu.locked ? '마감' : on ? '선택됨' : undefined)}
       style={s.row}>
       <View
         style={[
@@ -319,10 +352,10 @@ function DayRow({
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: space.x0_5 }}>
         <Text variant="t5-medium" color={disabled && !paid ? 'neutralSubtle' : 'neutral'}>
-          {`${mdLabel(menu.date)} (${dowLabel(menu.date)})`}
+          {MEAL_LABEL[menu.meal]}
         </Text>
         <Text variant="t4-regular" color="neutralSubtle" numberOfLines={1}>
-          {menu.name}
+          {menu.menuName}
         </Text>
       </View>
       {paid ? (
@@ -340,6 +373,7 @@ const s = StyleSheet.create({
   allRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekHead: { flexDirection: 'row', alignItems: 'center', gap: space.x3 },
   weekGap: { height: 8, marginHorizontal: -space.x4, backgroundColor: color.bg.layerBasement },
+  dateLabel: { paddingTop: space.x3, paddingBottom: space.x1 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

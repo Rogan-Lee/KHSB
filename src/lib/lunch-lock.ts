@@ -22,3 +22,11 @@ export function lunchLockDeadline(menuDate: Date): Date {
 export function isLunchLocked(menuDate: Date, now: Date = new Date()): boolean {
   return now >= lunchLockDeadline(menuDate);
 }
+
+/**
+ * 이미 신청한 줄을 학부모·학생이 바꿀 수 없는지 — 그 주가 마감됐거나, 신청 뒤 운영진이 그 메뉴를 마감했을 때.
+ * 바꿀 수 없는 줄은 수정 저장 때 그대로 보존한다(빼려면 변경 요청).
+ */
+export function isLunchItemFrozen(menu: { date: Date; closed: boolean }, now: Date = new Date()): boolean {
+  return menu.closed || isLunchLocked(menu.date, now);
+}

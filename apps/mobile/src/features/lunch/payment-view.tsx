@@ -129,7 +129,7 @@ export function LunchPaymentView({
         totalLabel="합계"
         footer={
           <Button variant="weak" size="lg" block icon={Pencil} onPress={onEdit} disabled={busy}>
-            신청 날짜·메뉴 수정하기
+            신청 날짜·식사 수정하기
           </Button>
         }
       />

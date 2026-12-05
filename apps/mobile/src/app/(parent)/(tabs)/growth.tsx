@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { UserRound } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 
@@ -38,6 +39,14 @@ export default function ParentGrowthScreen() {
   const { selected } = useParentChild();
   const { isTablet } = useResponsive();
   const [tab, setTab] = useState<GrowthSection>('exams');
+  // 가족 톡방 카드의 "상벌점 내역 보기" 는 ?section=merits 로 들어온다 — 값이 바뀔 때 한 번만 그 탭을 연다
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const [opened, setOpened] = useState<string | undefined>(undefined);
+  if (section !== opened) {
+    setOpened(section);
+    const wanted = TABS.find((t) => t.value === section);
+    if (wanted) setTab(wanted.value);
+  }
   const sid = selected?.id ?? null;
 
   // 보이는 탭만 불러온다 (자녀·탭별 결과는 캐시돼 다시 오면 바로 보임)

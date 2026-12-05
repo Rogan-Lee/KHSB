@@ -20,6 +20,7 @@ import {
   requestLunchChange,
 } from "@/actions/lunch";
 import type { LunchFormProps, LunchOrderState, LunchChangeThread } from "@/lib/lunch-data";
+import { LUNCH_MEAL_LABEL, compareLunchSlot, lunchMealCountLabel } from "@/lib/lunch-meal";
 import {
   Badge,
   BottomCTA,
@@ -114,7 +115,7 @@ export function LunchOrderForm(props: LunchFormProps) {
     <div className="flex flex-col gap-x3">
       <div className="px-x1 pb-x2 pt-x3">
         <div className="flex items-center gap-x2">
-          <h2 className="t8-bold text-fg-neutral">점심 도시락</h2>
+          <h2 className="t8-bold text-fg-neutral">도시락</h2>
           {view === "payment" && pending && (
             <Badge tone="warn" size="md">
               {pending.depositClaimed ? "입금 확인 중" : "입금 대기"}
@@ -124,7 +125,7 @@ export function LunchOrderForm(props: LunchFormProps) {
         </div>
         <p className="mt-x1_5 t5-regular text-fg-neutral-muted">
           {view === "order"
-            ? "주차를 고르고 먹을 날짜를 선택해 신청해 주세요."
+            ? "주차를 고르고 날짜별로 중식·석식을 선택해 신청해 주세요."
             : view === "payment"
               ? "아래 계좌로 입금한 뒤 ‘입금했어요’를 눌러 주세요."
               : "신청이 확정됐어요. 내역을 확인해 주세요."}
@@ -148,13 +149,19 @@ export function LunchOrderForm(props: LunchFormProps) {
           token={props.token}
           order={confirmed}
           threads={props.changeRequests}
+          // 아직 고를 수 있는 메뉴가 있으면 추가 신청 (예: 중식만 결제한 뒤 석식 추가) — 앱의 "추가 신청하기"와 같음
+          onOrderMore={
+            props.menus.some((m) => !m.locked && !props.paidMenuIds.includes(m.id))
+              ? () => setOverride("order")
+              : undefined
+          }
         />
       )}
     </div>
   );
 }
 
-// ─────────────────────────── 신청 (달력 + 일괄선택) ───────────────────────────
+// ─────────────────────────── 신청 (주차 + 날짜별 중식·석식 + 일괄선택) ───────────────────────────
 
 function OrderView({
   token,
@@ -162,9 +169,13 @@ function OrderView({
   pendingMenuIds,
   pendingMemo,
   paidMenuIds,
+  pending,
+  confirmed,
   onSubmitted,
 }: LunchFormProps & { onSubmitted: () => void }) {
   const router = useRouter();
+  // 확정 화면의 "추가 신청하기"로 들어와 아무것도 안 골랐으면 취소할 신청이 없다 → 그냥 돌아간다
+  const backOnly = !pending && !!confirmed;
   const [busy, startTransition] = useTransition();
   const paidSet = useMemo(() => new Set(paidMenuIds), [paidMenuIds]);
   // 마감(잠긴) 주의 메뉴 — 신규 신청/변경 불가
@@ -201,26 +212,28 @@ function OrderView({
   const weekStart = weeks[weekIdx];
 
   const weekMenus = useMemo(
-    () =>
-      menus
-        .filter((m) => weekStartOf(m.date) === weekStart)
-        .sort((a, b) => a.date.localeCompare(b.date)),
+    () => menus.filter((m) => weekStartOf(m.date) === weekStart).sort(compareLunchSlot),
     [menus, weekStart]
   );
+  // 이번 주에 메뉴가 있는 날짜 — 날짜마다 등록된 식사(중식·석식)만 고른다
+  const weekDates = useMemo(() => [...new Set(weekMenus.map((m) => m.date))], [weekMenus]);
   const weekLocked = weekMenus.length > 0 && weekMenus.every((m) => m.locked);
   const weekSelectable = useMemo(
     () => weekMenus.filter((m) => !paidSet.has(m.id) && !lockedSet.has(m.id)),
     [weekMenus, paidSet, lockedSet]
   );
 
+  // 이번 주에 중식·석식이 둘 다 열려 있으면 식사별 빠른 선택을 보여 준다
+  const weekHasBothMeals = new Set(weekSelectable.map((m) => m.meal)).size > 1;
+
   const selectedLines = useMemo(
-    () => menus.filter((m) => selected.has(m.id)).sort((a, b) => a.date.localeCompare(b.date)),
+    () => menus.filter((m) => selected.has(m.id)).sort(compareLunchSlot),
     [menus, selected]
   );
   const total = selectedLines.reduce((s, m) => s + m.price, 0);
 
-  function bulkAdd(filter: (dow: number) => boolean) {
-    setSelected((prev) => new Set([...prev, ...weekSelectable.filter((m) => filter(dowOf(m.date))).map((m) => m.id)]));
+  function bulkAdd(filter: (menu: (typeof menus)[number]) => boolean) {
+    setSelected((prev) => new Set([...prev, ...weekSelectable.filter(filter).map((m) => m.id)]));
   }
   function clearWeek() {
     setSelected((prev) => {
@@ -243,7 +256,7 @@ function OrderView({
       try {
         const res = await submitLunchOrder({ token, menuIds: [...selected], memo });
         toast.success(
-          res.count === 0 ? "신청이 취소되었어요" : `${res.count}일 신청 완료`
+          res.mealCount === 0 ? "신청이 취소되었어요" : `도시락 ${res.mealCount}개 신청 완료`
         );
         onSubmitted();
         router.refresh();
@@ -346,8 +359,14 @@ function OrderView({
           <div className="mt-x3 flex flex-wrap justify-center gap-x1_5 px-x1">
             {[
               { label: "이번 주 전체", fn: () => bulkAdd(() => true) },
-              { label: "주중", fn: () => bulkAdd((d) => d >= 1 && d <= 5) },
-              { label: "주말", fn: () => bulkAdd((d) => d === 0 || d === 6) },
+              { label: "주중", fn: () => bulkAdd((m) => dowOf(m.date) >= 1 && dowOf(m.date) <= 5) },
+              { label: "주말", fn: () => bulkAdd((m) => dowOf(m.date) === 0 || dowOf(m.date) === 6) },
+              ...(weekHasBothMeals
+                ? [
+                    { label: "중식 전체", fn: () => bulkAdd((m) => m.meal === "LUNCH") },
+                    { label: "석식 전체", fn: () => bulkAdd((m) => m.meal === "DINNER") },
+                  ]
+                : []),
               { label: "해제", fn: clearWeek },
             ].map((b) => (
               <Button key={b.label} variant="gray" size="xs" onClick={b.fn}>
@@ -357,67 +376,75 @@ function OrderView({
           </div>
         )}
 
-        {/* 요일별 선택 — SEED CheckSelectBox (결제 완료·마감은 disabled) */}
-        <CheckSelectBoxGroup
-          aria-label={`${weekRangeLabel(weekStart)} 신청 날짜`}
-          className="mt-x3"
-        >
-          {weekMenus.map((menu) => {
-            const isPaid = paidSet.has(menu.id);
-            const isLocked = lockedSet.has(menu.id);
-            const isSel = selected.has(menu.id) || isPaid;
-            const disabled = isPaid || isLocked;
-            return (
-              <CheckSelectBox
-                key={menu.id}
-                checked={isSel}
-                disabled={disabled}
-                onCheckedChange={() => toggle(menu.id)}
-                label={dateLabel(menu.date)}
-                description={<span className="line-clamp-2">{menu.name}</span>}
-                suffix={
-                  <div className="flex shrink-0 items-center gap-x3">
-                    <div className="flex flex-col items-end gap-x1">
-                      <span
-                        className={cn(
-                          "t5-bold tabular-nums",
-                          isPaid
-                            ? "text-fg-positive"
-                            : isSel
-                              ? "text-fg-neutral"
-                              : "text-fg-neutral-muted"
-                        )}
-                      >
-                        {WON(menu.price)}
-                      </span>
-                      {isPaid && (
-                        <Badge tone="ok" size="xs">
-                          결제 완료
-                        </Badge>
-                      )}
-                      {isLocked && !isPaid && (
-                        <Badge tone="gray" size="xs">
-                          마감
-                        </Badge>
-                      )}
-                    </div>
-                    <CheckSelectBoxCheckmark />
-                  </div>
-                }
-              />
-            );
-          })}
-        </CheckSelectBoxGroup>
+        {/* 날짜별 선택 — 날짜마다 중식·석식 SEED CheckSelectBox (결제 완료·마감은 disabled) */}
+        <div className="mt-x3 flex flex-col gap-x4">
+          {weekDates.map((date) => (
+            <CheckSelectBoxGroup key={date} label={dateLabel(date)} labelWeight="bold">
+              {weekMenus
+                .filter((menu) => menu.date === date)
+                .map((menu) => {
+                  const isPaid = paidSet.has(menu.id);
+                  const isLocked = lockedSet.has(menu.id);
+                  const isSel = selected.has(menu.id) || isPaid;
+                  const disabled = isPaid || isLocked;
+                  return (
+                    <CheckSelectBox
+                      key={menu.id}
+                      checked={isSel}
+                      disabled={disabled}
+                      onCheckedChange={() => toggle(menu.id)}
+                      label={LUNCH_MEAL_LABEL[menu.meal]}
+                      description={<span className="line-clamp-2">{menu.name}</span>}
+                      suffix={
+                        <div className="flex shrink-0 items-center gap-x3">
+                          <div className="flex flex-col items-end gap-x1">
+                            <span
+                              className={cn(
+                                "t5-bold tabular-nums",
+                                isPaid
+                                  ? "text-fg-positive"
+                                  : isSel
+                                    ? "text-fg-neutral"
+                                    : "text-fg-neutral-muted"
+                              )}
+                            >
+                              {WON(menu.price)}
+                            </span>
+                            {isPaid && (
+                              <Badge tone="ok" size="xs">
+                                결제 완료
+                              </Badge>
+                            )}
+                            {isLocked && !isPaid && (
+                              <Badge tone="gray" size="xs">
+                                마감
+                              </Badge>
+                            )}
+                          </div>
+                          <CheckSelectBoxCheckmark />
+                        </div>
+                      }
+                    />
+                  );
+                })}
+            </CheckSelectBoxGroup>
+          ))}
+        </div>
       </section>
 
       {/* 선택 요약 (전체 주 통합) */}
       {selectedLines.length > 0 && (
-        <Section title={`선택한 날짜 ${selectedLines.length}일`}>
+        <Section
+          title={`선택한 도시락 ${selectedLines.length}개`}
+          description={lunchMealCountLabel(selectedLines)}
+        >
           <ul className="flex flex-col gap-x2_5">
             {selectedLines.map((m) => (
               <li key={m.id} className="flex items-start justify-between gap-x3">
                 <div className="min-w-0">
-                  <p className="t5-medium text-fg-neutral">{dateLabel(m.date)}</p>
+                  <p className="t5-medium text-fg-neutral">
+                    {dateLabel(m.date)} · {LUNCH_MEAL_LABEL[m.meal]}
+                  </p>
                   <p className="mt-x0_5 line-clamp-1 t4-regular text-fg-neutral-subtle">{m.name}</p>
                 </div>
                 <span className="shrink-0 t5-regular tabular-nums text-fg-neutral-muted">
@@ -451,9 +478,13 @@ function OrderView({
           size="xl"
           block
           loading={busy}
-          onClick={submit}
+          onClick={selected.size === 0 && backOnly ? onSubmitted : submit}
         >
-          {selected.size === 0 ? "신청 취소" : `${selected.size}일 · ${WON(total)} 신청하기`}
+          {selected.size === 0
+            ? backOnly
+              ? "확정 내역으로 돌아가기"
+              : "신청 취소"
+            : `${selected.size}개 · ${WON(total)} 신청하기`}
         </Button>
       </BottomCTA>
     </>
@@ -472,12 +503,17 @@ function OrderSummaryCard({
   footer?: ReactNode;
 }) {
   return (
-    <Section title={`신청 내역 ${order.items.length}일`}>
+    <Section
+      title={`신청 내역 ${order.items.length}개`}
+      description={lunchMealCountLabel(order.items)}
+    >
       <ul className="flex flex-col gap-x2">
         {order.items.map((it) => (
-          <li key={it.date} className="rounded-r3_5 bg-bg-layer-fill px-x4 py-x3">
+          <li key={`${it.date}:${it.meal}`} className="rounded-r3_5 bg-bg-layer-fill px-x4 py-x3">
             <div className="flex items-baseline justify-between gap-x2">
-              <p className="t5-medium text-fg-neutral">{dateLabel(it.date)}</p>
+              <p className="t5-medium text-fg-neutral">
+                {dateLabel(it.date)} · {LUNCH_MEAL_LABEL[it.meal]}
+              </p>
               <span className="shrink-0 t5-medium tabular-nums text-fg-neutral-muted">
                 {WON(it.price)}
               </span>
@@ -580,7 +616,7 @@ function PaymentView({
         footer={
           <Button variant="weak" size="lg" block onClick={onEdit}>
             <PrefixIcon svg={<IconPencilLine />} />
-            신청 날짜·메뉴 수정하기
+            신청 날짜·식사 수정하기
           </Button>
         }
       />
@@ -614,10 +650,12 @@ function ConfirmedView({
   token,
   order,
   threads,
+  onOrderMore,
 }: {
   token: string;
   order: LunchOrderState;
   threads: LunchChangeThread[];
+  onOrderMore?: () => void;
 }) {
   const router = useRouter();
   const [busy, startTransition] = useTransition();
@@ -653,10 +691,18 @@ function ConfirmedView({
 
       <OrderSummaryCard order={order} totalLabel="결제 금액" />
 
+      {onOrderMore && (
+        <Section title="다음 도시락도 신청할 수 있어요" description="아직 마감되지 않은 주의 메뉴가 있어요.">
+          <Button variant="weak" size="lg" block onClick={onOrderMore}>
+            추가 신청하기
+          </Button>
+        </Section>
+      )}
+
       {/* 변경 요청 보내기 */}
       <Section
         title="변경이 필요하신가요?"
-        description="날짜·메뉴 변경, 취소 등 요청을 남기면 관리자가 확인 후 처리해 드려요."
+        description="날짜·식사 변경, 취소 등 요청을 남기면 관리자가 확인 후 처리해 드려요."
       >
         <TextField
           value={msg}
@@ -665,7 +711,7 @@ function ConfirmedView({
         >
           <TextFieldTextarea
             maxLength={500}
-            placeholder="예: 7월 15일 신청을 취소하고 싶어요."
+            placeholder="예: 7월 15일 석식을 취소하고 싶어요."
             aria-label="변경 요청 내용"
           />
         </TextField>

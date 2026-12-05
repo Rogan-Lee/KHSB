@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { toast } from "sonner";
 import { useDraft } from "@/hooks/use-draft";
+import { cn } from "@/lib/utils";
+import { groupNotesByStudent } from "@/lib/handover-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "seed-design/ui/switch";
-import { Plus, Trash2, X, StickyNote, SearchX } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus, Trash2, X, StickyNote, SearchX } from "lucide-react";
 import {
   EmptyState,
   FormActions,
@@ -151,6 +153,7 @@ export function MonthlyNotesPanel({
         <SearchField
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
+          onClear={() => setSearchQuery("")}
           placeholder="학생 이름, 내용으로 검색"
           aria-label="특이사항 검색"
         />
@@ -276,45 +279,60 @@ export function MonthlyNotesPanel({
           )
         ) : (
           <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
-            {filteredNotes.map((n) => (
-              <li key={n.id} className="flex flex-col gap-x3 px-x5 py-x4 sm:flex-row sm:items-start">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x2">
-                    <span className="t5-bold text-fg-neutral">{n.studentName}</span>
-                    <span className="t3-regular tabular-nums text-fg-neutral-subtle">
-                      {new Date(n.createdAt).toLocaleDateString("ko-KR", { month: "short", day: "numeric" })} · {n.authorName}
-                    </span>
-                    {!n.visibleInReport && <StatusBadge>리포트 비표시</StatusBadge>}
-                  </div>
-                  <p className="mt-x1 whitespace-pre-wrap t4-regular text-fg-neutral-muted">{n.content}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-x2">
-                  <div
-                    className="inline-flex items-center gap-x2"
-                    title={n.visibleInReport ? "리포트에 표시됨 — 끄면 숨겨요" : "리포트에서 숨김 — 켜면 표시해요"}
-                  >
-                    <span className="t3-medium text-fg-neutral-muted">리포트 표시</span>
-                    <Switch
-                      size="24"
-                      checked={n.visibleInReport}
-                      disabled={isPending}
-                      onCheckedChange={() => handleToggleVisibility(n)}
-                      inputProps={{ "aria-label": `${n.studentName} 특이사항 리포트 표시` }}
-                    />
-                  </div>
-                  {(n.authorId === currentUserId || isAdmin) && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setDeleteConfirmId(n.id)}
-                      aria-label="특이사항 삭제"
-                      title="삭제"
-                      className="size-8 hover:text-fg-critical"
-                    >
-                      <Trash2 />
-                    </Button>
+            {/* 학생별로 묶어 이름은 한 번만 — 최근 메모가 있는 학생이 위 */}
+            {groupNotesByStudent(filteredNotes).map((group) => (
+              <li
+                key={group[0].studentId ?? group[0].studentName}
+                className="flex flex-col gap-x2 px-x5 py-x4 sm:flex-row sm:gap-x4"
+              >
+                <div className="flex shrink-0 items-baseline gap-x2 sm:w-32 sm:flex-col sm:gap-x0_5">
+                  <span className="break-words t5-bold text-fg-neutral">{group[0].studentName}</span>
+                  {group.length > 1 && (
+                    <span className="t3-regular tabular-nums text-fg-neutral-subtle">메모 {group.length}개</span>
                   )}
                 </div>
+                <ul className="flex min-w-0 flex-1 flex-col gap-x4">
+                  {group.map((n) => (
+                    <li key={n.id} className="flex flex-col gap-x3 sm:flex-row sm:items-start">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x2">
+                          <span className="t3-regular tabular-nums text-fg-neutral-subtle">
+                            {new Date(n.createdAt).toLocaleDateString("ko-KR", { month: "short", day: "numeric" })} · {n.authorName}
+                          </span>
+                          {!n.visibleInReport && <StatusBadge>리포트 비표시</StatusBadge>}
+                        </div>
+                        <NoteBody content={n.content} />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-x2">
+                        <div
+                          className="inline-flex items-center gap-x2"
+                          title={n.visibleInReport ? "리포트에 표시됨 — 끄면 숨겨요" : "리포트에서 숨김 — 켜면 표시해요"}
+                        >
+                          <span className="t3-medium text-fg-neutral-muted">리포트 표시</span>
+                          <Switch
+                            size="24"
+                            checked={n.visibleInReport}
+                            disabled={isPending}
+                            onCheckedChange={() => handleToggleVisibility(n)}
+                            inputProps={{ "aria-label": `${n.studentName} 특이사항 리포트 표시` }}
+                          />
+                        </div>
+                        {(n.authorId === currentUserId || isAdmin) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setDeleteConfirmId(n.id)}
+                            aria-label="특이사항 삭제"
+                            title="삭제"
+                            className="size-8 hover:text-fg-critical"
+                          >
+                            <Trash2 />
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>
@@ -331,6 +349,48 @@ export function MonthlyNotesPanel({
         onConfirm={() => { if (deleteConfirmId) handleDelete(deleteConfirmId); }}
       />
     </div>
+  );
+}
+
+/** 메모 본문 — 두 줄까지만 보이고, 더 있을 때만 펼치기 버튼을 둔다 (투두리스트의 상세 두 줄과 같은 방식) */
+function NoteBody({ content }: { content: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+
+  // 두 줄을 넘는지는 화면 너비에 따라 달라서 실제 높이로 잰다 (탭이 가려져 있다가 보일 때도 다시 잰다)
+  // ponytail: 한 번 넘친 메모는 창을 넓혀 두 줄 안에 들어와도 버튼이 남는다 — 펼친 동안 버튼이 사라지지 않게 하려는 단순화
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (el.scrollHeight > el.clientHeight + 1) setClipped(true);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      {/* 여백은 바깥 상자에 — line-clamp 한 p 에 직접 주면 셋째 줄이 비친다 */}
+      <div className="mt-x1">
+        <p ref={ref} className={cn("whitespace-pre-wrap t4-regular text-fg-neutral-muted", !expanded && "line-clamp-2")}>
+          {content}
+        </p>
+      </div>
+      {clipped && (
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => setExpanded((open) => !open)}
+          aria-expanded={expanded}
+          className="-ml-3.5 mt-x1"
+        >
+          {expanded ? <ChevronUp /> : <ChevronDown />}
+          {expanded ? "접기" : "펼치기"}
+        </Button>
+      )}
+    </>
   );
 }
 

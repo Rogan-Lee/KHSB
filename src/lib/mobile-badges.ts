@@ -105,7 +105,7 @@ export type StaffBadges = {
   approvals: number;
   lunchRequests: number;
   suggestions: number;
-  /** 처리 안 한 학부모 요청 — 학생 지시 받은함 */
+  /** 처리 안 한 학부모 요청 — 학부모 요청 받은함 */
   instructions: number;
   /** 홈 탭 점 배지 */
   home: number;
