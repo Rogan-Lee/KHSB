@@ -14,9 +14,11 @@ interface Props {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  /** false 면 이미지 첨부(버튼·끌어다 놓기·붙여넣기)를 끈다 — 글만 쓰는 곳 */
+  image?: boolean;
 }
 
-export function MarkdownEditor({ value, onChange, placeholder }: Props) {
+export function MarkdownEditor({ value, onChange, placeholder, image = true }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -104,6 +106,7 @@ export function MarkdownEditor({ value, onChange, placeholder }: Props) {
   }
 
   function handleDrop(e: React.DragEvent) {
+    if (!image) return;
     const file = e.dataTransfer.files?.[0];
     if (!file?.type.startsWith("image/")) return;
     e.preventDefault();
@@ -114,7 +117,7 @@ export function MarkdownEditor({ value, onChange, placeholder }: Props) {
   // 이미지가 없으면 기본 텍스트 붙여넣기로 넘김 (tiptap이 처리).
   function handlePaste(e: React.ClipboardEvent) {
     const items = e.clipboardData?.items;
-    if (!items) return;
+    if (!items || !image) return;
     for (const item of Array.from(items)) {
       if (item.kind === "file" && item.type.startsWith("image/")) {
         const file = item.getAsFile();
@@ -132,7 +135,12 @@ export function MarkdownEditor({ value, onChange, placeholder }: Props) {
     // 윤곽선은 outline(안쪽 오프셋)으로 그려 툴바 배경에 가려지지 않게 한다.
     <div className="overflow-hidden rounded-r2 bg-bg-layer-default outline outline-1 -outline-offset-1 outline-stroke-neutral-weak transition-[outline-color] focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-stroke-neutral-contrast">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-x-x2 gap-y-x1 border-b border-stroke-neutral-muted bg-bg-layer-fill px-x2 py-x1_5">
+      {/* 이미지 첨부를 끄면 남는 건 넓은 화면의 문법 안내뿐이라, 좁은 화면에서는 빈 띠가 되지 않게 숨긴다 */}
+      <div
+        className={`${image ? "flex" : "hidden sm:flex"} flex-wrap items-center gap-x-x2 gap-y-x1 border-b border-stroke-neutral-muted bg-bg-layer-fill px-x2 py-x1_5`}
+      >
+        {image && (
+          <>
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
@@ -148,6 +156,8 @@ export function MarkdownEditor({ value, onChange, placeholder }: Props) {
         </button>
         <span className="select-none t2-regular text-fg-placeholder">드래그 · Ctrl+V</span>
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+          </>
+        )}
         <span className="ml-auto hidden select-none pr-x1 t2-regular text-fg-placeholder sm:inline">
           # 제목 &nbsp;·&nbsp; **굵게** &nbsp;·&nbsp; _기울임_ &nbsp;·&nbsp; - 목록 &nbsp;·&nbsp; &gt; 인용
         </span>

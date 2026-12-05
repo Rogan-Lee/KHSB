@@ -181,8 +181,8 @@ function MenuContent({
     },
     {
       href: INSTRUCTIONS_ROUTE,
-      label: '선생님 지시',
-      description: '선생님이 보낸 지시를 확인해요',
+      label: '선생님 전달 사항',
+      description: '선생님이 보낸 할 일을 확인해요',
       icon: ClipboardList,
       tone: 'violet',
       badge: badges.instructions ?? 0,

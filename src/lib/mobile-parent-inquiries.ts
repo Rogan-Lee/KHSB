@@ -45,7 +45,7 @@ const feedbackSchema = z.object({
   content: z.string().trim().min(1, "내용을 입력해 주세요").max(2000, "2000자 이내로 작성해 주세요"),
 });
 
-function splitKind(content: string): { kind: InquiryKind; content: string } {
+export function splitKind(content: string): { kind: InquiryKind; content: string } {
   const m = content.match(PREFIX);
   const kind = m ? KIND_BY_LABEL.get(m[1]) : undefined;
   return kind ? { kind, content: content.slice(m![0].length) } : { kind: "ETC", content };
@@ -78,7 +78,7 @@ export async function listParentInquiries(authUserId: string, child: ParentChild
       instructions: {
         where: { sentAt: { not: null } },
         orderBy: { sentAt: "asc" },
-        select: { content: true, sentAt: true, ackedAt: true },
+        select: { content: true, sentAt: true, ackedAt: true, doneAt: true },
       },
     },
   });
@@ -94,7 +94,7 @@ export async function listParentInquiries(authUserId: string, child: ParentChild
         createdAt: r.createdAt.toISOString(),
         checked: r.isChecked,
         checkedAt: r.checkedAt?.toISOString() ?? null,
-        /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (직원 이름은 내보내지 않는다) */
+        /** 답장 — by 는 "운영진" 또는 먼저 답한 캐릭터 이름 (직원 이름은 내보내지 않는다) */
         reply: r.reply
           ? { content: r.reply, repliedAt: r.repliedAt?.toISOString() ?? null, by: replierLabel(r.repliedByName) }
           : null,
@@ -102,6 +102,7 @@ export async function listParentInquiries(authUserId: string, child: ParentChild
           content: i.content,
           sentAt: i.sentAt!.toISOString(),
           ackedAt: i.ackedAt?.toISOString() ?? null,
+          doneAt: i.doneAt?.toISOString() ?? null,
         })),
       };
     }),

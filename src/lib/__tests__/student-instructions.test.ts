@@ -74,7 +74,7 @@ describe("학생에게는 학부모 요청을 숨긴다", () => {
     const query = vi.mocked(prisma.studentInstruction.findMany).mock.calls[0][0]!;
     expect(query.select).not.toHaveProperty("communication");
     expect(query.where).toMatchObject({ studentId: "s-1", sentAt: { not: null } });
-    expect(Object.keys(result.items[0]).sort()).toEqual(["ackedAt", "content", "id", "sentAt", "sentByName"]);
+    expect(Object.keys(result.items[0]).sort()).toEqual(["ackedAt", "content", "doneAt", "id", "sentAt", "sentByName"]);
     expect(JSON.stringify(result)).not.toContain("수학 더 시켜");
     expect(result.unacked).toBe(1);
   });

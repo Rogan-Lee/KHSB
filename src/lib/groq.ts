@@ -23,7 +23,7 @@ export type GroqChatParams = {
 
 // 재원생 명단 — 글에 나온 다른 학생 이름도 가리려고 쓴다. 요청마다 읽지 않게 10분 보관
 let roster: { at: number; names: string[] } | null = null;
-async function studentRoster() {
+export async function studentRoster() {
   if (roster && Date.now() - roster.at < 600_000) return roster.names;
   const rows = await prisma.student.findMany({ where: { status: "ACTIVE" }, select: { name: true } });
   roster = { at: Date.now(), names: rows.map((r) => r.name) };

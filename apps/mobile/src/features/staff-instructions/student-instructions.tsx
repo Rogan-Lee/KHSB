@@ -14,7 +14,7 @@ import { useMobileQuery } from '@/lib/mobile-api';
 import { InstructionField, InstructionItem } from './ui';
 
 /**
- * 학생 한 명의 보낸 지시 — 학생 프로필(compose: 바로 지시 쓰기)과 멘토링 상세(읽기 전용)가 같이 쓴다.
+ * 학생 한 명에게 전달한 글 — 학생 프로필(compose: 바로 전달)과 멘토링 상세(읽기 전용)가 같이 쓴다.
  * 감싸는 카드·제목은 쓰는 쪽이 정한다.
  */
 export function StudentInstructions({
@@ -42,7 +42,7 @@ export function StudentInstructions({
     setSending(true);
     try {
       await sendInstruction({ studentId, content });
-      toast('학생에게 보냈어요', 'success');
+      toast('학생에게 전달했어요', 'success');
       setText('');
       void refresh();
     } catch (e) {
@@ -60,7 +60,7 @@ export function StudentInstructions({
             value={text}
             onChangeText={setText}
             editable={!sending}
-            placeholder="학생에게 바로 전할 지시를 적어 주세요"
+            placeholder="학생에게 바로 전달할 내용을 적어 주세요"
           />
           <Button
             variant="primary"
@@ -70,10 +70,10 @@ export function StudentInstructions({
             loading={sending}
             disabled={!content}
             onPress={() => void send()}>
-            학생에게 보내기
+            학생에게 전달
           </Button>
           <Text variant="t4-bold" color="neutralMuted" style={{ marginTop: space.x2 }}>
-            보낸 지시
+            전달한 글
           </Text>
         </>
       ) : null}
@@ -94,7 +94,7 @@ export function StudentInstructions({
         </View>
       ) : items.length === 0 ? (
         <Text variant="t4-regular" color="neutralSubtle">
-          아직 보낸 지시가 없어요.
+          아직 전달한 글이 없어요.
         </Text>
       ) : (
         <>

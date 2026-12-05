@@ -15,7 +15,7 @@ import { z } from "zod";
 import type { FamilyChatSender } from "@/generated/prisma/enums";
 import { latestIdsPerGroup } from "@/lib/db/latest-per-group";
 import { familyNoticeCard, type FamilyNoticeCard } from "@/lib/family-notice";
-import { AI_SENDER_NAME } from "@/lib/inquiry-reply";
+import { HANDOFF_TEXT } from "@/lib/inquiry-reply";
 import { draftInquiryReply, getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { authUserIdsForAppUsers, sendMobilePush, sendToStaff } from "@/lib/mobile-push";
@@ -397,13 +397,17 @@ export async function postFamilySystemMessage(studentId: string, content: string
 }
 
 // ─── AI 답변 (src/lib/inquiry-reply.ts) ────────────────────────────────
-// AI 글은 senderKind STAFF · senderId null · 이름 "AI 안내" 로 남긴다 — 이미 나간 앱에서도 운영진 말풍선으로 보인다.
-// staffReadAt 은 건드리지 않아 운영진 미확인이 그대로 남는다 (AI 답을 사람이 한 번 본다).
+// 캐릭터(설정한 이름, 기본 "강한이 · AI")가 채널톡 ALF 처럼 먼저 응대한다: 시설 안내에 답이 있으면 바로 답하고,
+// 없으면 운영진에게 넘겼다고 한 번 알린 뒤 운영진이 답할 때까지 빠진다. 운영진이 대화 중이면 끼어들지 않는다.
+// 캐릭터 글은 senderKind STAFF · senderId null 로 남긴다 — 이미 나간 앱에서도 운영진 말풍선으로 보인다.
+// staffReadAt 은 건드리지 않아 운영진 미확인이 그대로 남는다 (캐릭터의 답을 사람이 한 번 본다).
 
 const AI_HISTORY = 12;
 const AI_LINE_MAX = 300;
-/** 한 방에서 하루에 AI 가 답하는 횟수 */
+/** 한 방에서 하루에 캐릭터가 글을 남기는 횟수 */
 const AI_DAILY_LIMIT = 10;
+// ponytail: 운영진이 마지막으로 쓴 지 30분 안이면 사람이 응대 중이라고 본다. 시설마다 달라야 하면 설정으로 올린다
+const STAFF_ACTIVE_MS = 30 * 60_000;
 const KIND_LABEL: Record<FamilyChatSender, string> = {
   STUDENT: "학생",
   PARENT: "학부모",
@@ -411,28 +415,33 @@ const KIND_LABEL: Record<FamilyChatSender, string> = {
   SYSTEM: "자동 안내",
 };
 const fromFamily = (kind: FamilyChatSender) => kind === "STUDENT" || kind === "PARENT";
+const line = (m: { senderKind: FamilyChatSender; content: string }) =>
+  `${KIND_LABEL[m.senderKind]}: ${m.content.slice(0, AI_LINE_MAX)}`;
 
-/** AI 에 넘길 대화 — 마지막 운영진 글 뒤에 이어진 학생·학부모 글이 문의, 그 앞이 앞선 대화. 이름 대신 역할로 적는다 */
+/**
+ * AI 에 넘길 대화 — 마지막 운영진(사람·캐릭터) 글 뒤에 이어진 학생·학부모 글이 문의, 그 앞이 앞선 대화.
+ * 이름 대신 역할로 적는다. lastStaff 는 그 마지막 운영진 글.
+ */
 async function familyAiContext(chatId: string) {
   const rows = (
     await prisma.familyChatMessage.findMany({
       where: { chatId, content: { not: "" } },
       orderBy: { createdAt: "desc" },
       take: AI_HISTORY,
-      select: { id: true, senderKind: true, content: true },
+      select: { id: true, senderKind: true, senderId: true, content: true, createdAt: true },
     })
   ).reverse();
   let cut = rows.length;
   while (cut > 0 && rows[cut - 1].senderKind !== "STAFF") cut--;
   const asks = rows.slice(cut).filter((m) => fromFamily(m.senderKind));
   if (asks.length === 0) return null;
+  const last = cut > 0 ? rows[cut - 1] : null;
   return {
     lastId: asks[asks.length - 1].id,
-    question: asks.map((m) => m.content).join("\n"),
-    history: rows
-      .slice(0, cut)
-      .map((m) => `${KIND_LABEL[m.senderKind]}: ${m.content.slice(0, AI_LINE_MAX)}`)
-      .join("\n"),
+    // 누가 쓴 글인지 함께 넘긴다 — 가족끼리 나눈 말을 문의로 보지 않게
+    question: asks.map(line).join("\n"),
+    history: rows.slice(0, cut).map(line).join("\n"),
+    lastStaff: last && { human: last.senderId !== null, handoff: last.content === HANDOFF_TEXT, at: last.createdAt },
   };
 }
 
@@ -454,11 +463,12 @@ export async function draftFamilyReply(studentId: string, actorId: string) {
     studentId,
     actorId,
   });
-  return draft?.reply ?? null;
+  return draft?.reply || null;
 }
 
 /**
- * 학생·학부모 글 뒤처리 — 시설 안내에 답이 있는 단순 질문이면 AI 가 바로 답한다 (자동 답장을 켰을 때만).
+ * 학생·학부모 글 뒤처리 — 캐릭터가 먼저 응대한다 (먼저 응대를 켰을 때만).
+ * 시설 안내에 답이 있으면 답하고, 운영진이 답해야 하면 넘겼다고 알리고, 답이 필요 없는 글이면 가만히 있는다.
  * 앱 라우트가 after() 로 부른다. 실패해도 throw 하지 않는다.
  */
 export async function autoReplyFamilyMessage(studentId: string, messageId: string) {
@@ -469,6 +479,11 @@ export async function autoReplyFamilyMessage(studentId: string, messageId: strin
     const ctx = await familyAiContext(chat.id);
     // 사진만 보냈거나 그사이 다른 글이 올라왔으면 넘어간다 (새 글은 그 글의 차례에 본다)
     if (ctx?.lastId !== messageId) return;
+    if (ctx.lastStaff) {
+      // 운영진이 응대 중이면 끼어들지 않고, 이미 넘긴 문의에는 운영진이 답할 때까지 다시 나서지 않는다
+      const { human, handoff, at } = ctx.lastStaff;
+      if (human ? Date.now() - at.getTime() < STAFF_ACTIVE_MS : handoff) return;
+    }
     const used = await prisma.familyChatMessage.count({
       where: { chatId: chat.id, senderKind: "STAFF", senderId: null, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
     });
@@ -482,7 +497,8 @@ export async function autoReplyFamilyMessage(studentId: string, messageId: strin
       studentId,
       settings,
     });
-    if (!draft?.auto) return;
+    const content = draft?.auto ? draft.reply : draft?.handoff ? HANDOFF_TEXT : null;
+    if (!content) return;
 
     // AI 가 쓰는 동안 운영진이 답했거나 새 글이 왔으면 보내지 않는다
     const latest = await prisma.familyChatMessage.findFirst({
@@ -494,13 +510,13 @@ export async function autoReplyFamilyMessage(studentId: string, messageId: strin
     const now = new Date();
     await prisma.$transaction([
       prisma.familyChatMessage.create({
-        data: { chatId: chat.id, senderKind: "STAFF", senderName: AI_SENDER_NAME, content: draft.reply, createdAt: now },
+        data: { chatId: chat.id, senderKind: "STAFF", senderName: settings.name, content, createdAt: now },
         select: { id: true },
       }),
       prisma.familyChat.update({ where: { id: chat.id }, data: { lastMessageAt: now }, select: { id: true } }),
     ]);
     // 보낸 사람이 없는 운영진 글로 알린다 — 학생·학부모 모두에게, 운영진에게는 안 감
-    await notifyFamilyMessage(studentId, { kind: "STAFF", id: "" }, AI_SENDER_NAME, draft.reply.slice(0, 80));
+    await notifyFamilyMessage(studentId, { kind: "STAFF", id: "" }, settings.name, content.slice(0, 80));
   } catch (error) {
     console.error("[family-chat:ai]", error);
   }

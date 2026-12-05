@@ -158,47 +158,69 @@ it("parentDisplayName maps relation shorthand", () => {
 });
 
 describe("autoReplyFamilyMessage", () => {
-  const on = { enabled: true, autoReply: true, guide: "주말 09:00~22:00" };
+  const on = { enabled: true, autoReply: true, name: "강한이 · AI", guide: "주말 09:00~22:00" };
+  const HANDOFF = "담당 선생님께 전달했어요. 확인하고 답변드릴게요.";
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
+  const answer = (a: { reply: string; auto: boolean }) => ({ ...a, handoff: !a.auto, evidence: "", sources: [], searched: [] });
+  const ask = (id: string) => ({ id, senderKind: "PARENT", senderId: "auth-1", content: "주말에는 몇 시까지 하나요?", createdAt: new Date() });
   // findMany 는 최신순으로 돌려준다
-  const ask = (id: string) => ({ id, senderKind: "PARENT", content: "주말에는 몇 시까지 하나요?" });
+  const thread = (...rows: object[]) => vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValueOnce(rows as never);
+  const posted = () => vi.mocked(prisma.familyChatMessage.create).mock.calls.map((c) => c[0].data);
 
   beforeEach(() => {
     vi.mocked(getInquiryAiSettings).mockResolvedValue(on);
     vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValue([ask("q-1")] as never);
     vi.mocked(prisma.familyChatMessage.count).mockResolvedValue(0);
     vi.mocked(prisma.familyChatMessage.findFirst).mockResolvedValue({ id: "q-1" } as never);
-    vi.mocked(draftInquiryReply).mockResolvedValue({ reply: "주말은 22시까지 열어요.", auto: true });
+    vi.mocked(draftInquiryReply).mockResolvedValue(answer({ reply: "주말은 22:00까지 열어요.", auto: true }));
   });
 
-  it("단순 질문이면 AI 안내 이름으로 답하고 운영진 미확인은 그대로 둔다", async () => {
+  it("시설 안내에 답이 있으면 정해 둔 이름으로 답하고 운영진 미확인은 그대로 둔다", async () => {
     await autoReplyFamilyMessage("s-1", "q-1");
 
-    expect(vi.mocked(prisma.familyChatMessage.create).mock.calls[0][0].data).toMatchObject({
-      senderKind: "STAFF",
-      senderName: "AI 안내",
-      content: "주말은 22시까지 열어요.",
-    });
+    expect(posted()).toEqual([
+      expect.objectContaining({ senderKind: "STAFF", senderName: "강한이 · AI", content: "주말은 22:00까지 열어요." }),
+    ]);
+    expect(posted()[0]).not.toHaveProperty("senderId");
     expect(vi.mocked(prisma.familyChat.update).mock.calls[0][0].data).not.toHaveProperty("staffReadAt");
   });
 
-  it("꺼져 있거나, 운영진이 봐야 하는 글이거나, 그사이 새 글이 왔으면 답하지 않는다", async () => {
+  it("운영진이 답해야 하는 문의는 넘겼다고 알리고, 운영진이 답할 때까지 다시 나서지 않는다", async () => {
+    vi.mocked(draftInquiryReply).mockResolvedValueOnce(answer({ reply: "확인 후 안내드리겠습니다.", auto: false }));
+    await autoReplyFamilyMessage("s-1", "q-1");
+    expect(posted().map((d) => d.content)).toEqual([HANDOFF]);
+
+    // 넘긴 뒤 가족이 글을 더 써도 가만히 있는다
+    vi.mocked(draftInquiryReply).mockClear();
+    thread(ask("q-2"), { id: "a-1", senderKind: "STAFF", senderId: null, content: HANDOFF, createdAt: minutesAgo(1) }, ask("q-1"));
+    await autoReplyFamilyMessage("s-1", "q-2");
+    expect(draftInquiryReply).not.toHaveBeenCalled();
+    expect(posted()).toHaveLength(1);
+  });
+
+  it("운영진이 대화 중이면 끼어들지 않고, 한참 지난 뒤의 새 문의에는 다시 응대한다", async () => {
+    const staff = (at: Date) => ({ id: "st-1", senderKind: "STAFF", senderId: "u-1", content: "내일 상담 몇 시가 좋으세요?", createdAt: at });
+    thread(ask("q-1"), staff(minutesAgo(5)));
+    await autoReplyFamilyMessage("s-1", "q-1");
+    expect(draftInquiryReply).not.toHaveBeenCalled();
+
+    thread(ask("q-1"), staff(minutesAgo(120)));
+    await autoReplyFamilyMessage("s-1", "q-1");
+    expect(posted()).toHaveLength(1);
+  });
+
+  it("꺼져 있거나, 답이 필요 없는 글이거나, 그사이 새 글이 왔으면 아무것도 남기지 않는다", async () => {
     vi.mocked(getInquiryAiSettings).mockResolvedValueOnce({ ...on, autoReply: false });
     await autoReplyFamilyMessage("s-1", "q-1");
     expect(draftInquiryReply).not.toHaveBeenCalled();
 
-    vi.mocked(draftInquiryReply).mockResolvedValueOnce({ reply: "확인 후 안내드리겠습니다.", auto: false });
+    // "네 감사합니다" 같은 글 — AI 가 답할 것이 없다고 본다
+    vi.mocked(draftInquiryReply).mockResolvedValueOnce(null);
     await autoReplyFamilyMessage("s-1", "q-1");
 
     vi.mocked(prisma.familyChatMessage.findFirst).mockResolvedValueOnce({ id: "staff-1" } as never);
     await autoReplyFamilyMessage("s-1", "q-1");
 
-    // 운영진이 이미 답한 뒤라 답할 글이 없다
-    vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValueOnce([
-      { id: "a-1", senderKind: "STAFF", content: "22시까지예요" },
-      ask("q-1"),
-    ] as never);
-    await autoReplyFamilyMessage("s-1", "q-1");
-
-    expect(prisma.familyChatMessage.create).not.toHaveBeenCalled();
+    expect(posted()).toHaveLength(0);
   });
 });

@@ -292,9 +292,9 @@ function MentoringDetailBody({
           </Notice>
         ) : null}
 
-        {/* 학부모가 뭘 요청했고 무엇을 지시했는지 — 읽기 전용, 최근 3건 */}
+        {/* 학부모가 뭘 요청했고 학생에게 무엇을 전달했는지 — 읽기 전용, 최근 3건 */}
         <View style={{ gap: space.x3 }}>
-          <Text variant="t5-medium">학부모 요청 · 지시</Text>
+          <Text variant="t5-medium">학부모 요청 · 전달한 글</Text>
           <StudentInstructions studentId={data.student.id} limit={3} />
         </View>
 

@@ -8,7 +8,7 @@ import {
 } from "@/lib/mobile-auth";
 import { checkStudentCommunication } from "@/lib/mobile-staff-ops";
 
-// 확인 처리 — body { isChecked: true }. 학생 지시 받은함의 "확인만"도 이걸 써서 온라인 직원까지 허용 (웹 checkCommunication 과 같은 기준)
+// 확인 처리 — body { isChecked: true }. 학부모 요청 받은함의 "확인만"도 이걸 써서 온라인 직원까지 허용 (웹 checkCommunication 과 같은 기준)
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ studentId: string; communicationId: string }> },

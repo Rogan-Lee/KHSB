@@ -173,7 +173,7 @@ export default async function StudentPortalHomePage({
 
   const { balance } = calcPointBalance(pointTotals);
 
-  // 선생님 지시 카드는 미확인이 있을 때만 보이므로 그때만 목록을 가져온다
+  // 선생님 전달 사항 카드는 미확인이 있을 때만 보이므로 그때만 목록을 가져온다
   const newInstructions =
     badges.instructions > 0
       ? (await listInstructionsForStudent(student.id)).items.filter((i) => !i.ackedAt).slice(0, 2)
@@ -202,7 +202,8 @@ export default async function StudentPortalHomePage({
     { href: `${root}/network`, label: "네트워크", icon: Wifi, tone: "info" },
     { href: `${root}/schedule`, label: "내 일정", icon: CalendarDays, tone: "ok" },
     { href: `${root}/suggestions`, label: "건의하기", icon: Megaphone, tone: "warn", badge: badges.suggestions },
-    { href: `${root}/instructions`, label: "선생님 지시", icon: ListChecks, tone: "brand", badge: badges.instructions },
+    // 네 칸 바로가기라 짧게 — 화면 제목은 "선생님 전달 사항"
+    { href: `${root}/instructions`, label: "전달 사항", icon: ListChecks, tone: "brand", badge: badges.instructions },
   ];
   if (badges.hasVocab)
     shortcuts.push({ href: `${root}/vocab`, label: "영단어", icon: SpellCheck, tone: "info", badge: badges.vocab });
@@ -234,10 +235,10 @@ export default async function StudentPortalHomePage({
         </Notice>
       )}
 
-      {/* 선생님 지시 — 미확인 최신 2건 */}
+      {/* 선생님 전달 사항 — 미확인 최신 2건 */}
       {newInstructions.length > 0 && (
         <Section
-          title="선생님 지시"
+          title="선생님 전달 사항"
           action={<SectionAction href={`${root}/instructions`}>전체 보기</SectionAction>}
         >
           <div className="divide-y divide-stroke-neutral-subtle">

@@ -1,6 +1,6 @@
-// 학생 지시 — 운영진 받은함(학부모 요청 + AI 초안 승인) · 학생 받은 지시 · 확인.
+// 전달 사항(화면 이름: 운영진 "학부모 요청" · 학생 "선생님 전달 사항") — 운영진 받은함(학부모 요청 + AI 초안 승인) · 학생이 받은 전달 사항 · 확인.
 // 서버: src/lib/student-instructions.ts, src/app/api/mobile/v1/{staff,student}/instructions
-// 학생 응답에는 학부모 요청 원문이 없다 (원장 결정 2026-11-16 — 학생은 조교 지시로만 본다).
+// 학생 응답에는 학부모 요청 원문이 없다 (원장 결정 2026-11-16 — 학생은 선생님이 전달한 글로만 본다).
 
 import { mutateMobileApi } from '@/lib/mobile-api';
 
@@ -16,18 +16,20 @@ export const mentionsParent = (text: string) => /부모|어머니|어머님|아�
 
 export type InstructionStudent = { id: string; name: string; grade: string };
 
-/** 학생이 보는 지시 */
+/** 학생이 보는 전달 사항 */
 export type StudentInstruction = {
   id: string;
   content: string;
   sentByName: string | null;
   sentAt: string | null;
   ackedAt: string | null;
+  /** 운영진이 이행을 확인한 시각 (구버전 서버는 필드가 없다) */
+  doneAt?: string | null;
 };
 
 export type StudentInstructionsResponse = { items: StudentInstruction[]; unacked: number };
 
-/** 운영진이 보는 지시 — request 는 학부모 요청에서 나온 경우 원본 */
+/** 운영진이 보는 전달 사항 — request 는 학부모 요청에서 나온 경우 원본 */
 export type StaffInstruction = StudentInstruction & {
   isDraft: boolean;
   createdAt: string;

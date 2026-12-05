@@ -1280,6 +1280,10 @@ model StudentInstruction {
   sentByName      String?
   sentAt          DateTime?
   ackedAt         DateTime?
+  // 운영진 이행 확인 — 학생이 확인(ackedAt)한 뒤 실제로 지켰는지 운영진이 남긴다
+  doneAt          DateTime?
+  doneByName      String?
+  doneNote        String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 

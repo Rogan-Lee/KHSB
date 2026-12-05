@@ -179,8 +179,8 @@ export type ParentInquiry = {
   createdAt: string;
   checked: boolean;
   checkedAt: string | null;
-  /** 이 문의로 학생에게 전달한 지시 (구버전 서버는 필드가 없다) */
-  instructions?: { content: string; sentAt: string; ackedAt: string | null }[];
+  /** 이 문의로 학생에게 전달한 글 (구버전 서버는 필드가 없다). doneAt 은 운영진이 이행을 확인한 시각 — 구버전 서버는 주지 않는다 */
+  instructions?: { content: string; sentAt: string; ackedAt: string | null; doneAt?: string | null }[];
   /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (구버전 서버는 필드가 없다) */
   reply?: { content: string; repliedAt: string | null; by: string } | null;
 };

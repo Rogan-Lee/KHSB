@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CountBadge, EmptyState, SectionLink, StatusBadge } from "@/components/backoffice/ui";
 import { cn } from "@/lib/utils";
 
-// 학생 지시 — 학생 상세·멘토링 상세 패널과 소통 › 학생 지시 화면(instruction-board)이 같이 쓰는 조각.
+// 학생에게 전달 — 학생 상세·멘토링 상세 패널과 소통 › 학부모 요청 화면(request-inbox)이 같이 쓰는 조각.
 // 원장 결정: 학생에게는 학부모 요청이라는 사실이 보이지 않는다. 원본 요청은 운영진 화면에만 그린다.
 
 export type InstructionStudentOption = { id: string; name: string; grade: string };
@@ -61,12 +61,12 @@ export function RequestText({ text, className }: { text: string; className?: str
   );
 }
 
-/** 지시 입력칸 — 글자 수 + 학생에게 보이는 방식 안내(부모님을 떠올리게 하는 말이 있으면 경고) */
+/** 전달 사항 입력칸 — 글자 수 + 학생에게 보이는 방식 안내(부모님을 떠올리게 하는 말이 있으면 경고) */
 export function InstructionField({
   value,
   onChange,
   disabled,
-  placeholder = "학생에게 보낼 지시를 적어 주세요",
+  placeholder = "학생에게 전달할 내용을 적어 주세요",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -79,12 +79,16 @@ export function InstructionField({
       <Textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
         rows={3}
         maxLength={INSTRUCTION_MAX_LEN}
         placeholder={placeholder}
-        aria-label="학생에게 보낼 지시"
+        aria-label="학생에게 전달할 내용"
+        autoComplete="off"
+        enterKeyHint="enter"
         disabled={disabled}
-        className="resize-none"
+        // 휴대폰에선 16px (iOS 확대 방지)
+        className="resize-none t5-regular md:t4-regular"
       />
       <div className="flex items-start justify-between gap-x2 t3-regular">
         <p className={warn ? "t3-medium text-fg-critical" : "text-fg-neutral-subtle"} role={warn ? "alert" : undefined}>
@@ -100,13 +104,16 @@ export function InstructionField({
   );
 }
 
-/** 바로 지시하기 — studentId 를 주면 그 학생 고정, students 를 주면 학생을 고른다 */
+/** 바로 전달 — studentId 를 주면 그 학생 고정, students 를 주면 학생을 고른다 */
 export function DirectInstructionForm({
   studentId: fixedStudentId,
   students,
+  onSent,
 }: {
   studentId?: string;
   students?: InstructionStudentOption[];
+  /** 전달한 뒤 (대화 상자 닫기 등) */
+  onSent?: () => void;
 }) {
   const router = useRouter();
   const [studentId, setStudentId] = useState(fixedStudentId ?? "");
@@ -118,9 +125,10 @@ export function DirectInstructionForm({
     startTransition(async () => {
       const item = await runAction(() => sendInstructionAction({ studentId, content }));
       if (!item) return;
-      toast.success(`${item.student.name} 학생에게 보냈어요`);
+      toast.success(`${item.student.name} 학생에게 전달했어요`);
       setContent("");
       router.refresh();
+      onSent?.();
     });
   }
 
@@ -141,19 +149,19 @@ export function DirectInstructionForm({
       <div className="flex justify-end">
         <Button type="button" size="sm" onClick={send} disabled={pending || !studentId || !content.trim()}>
           <Send aria-hidden />
-          {pending ? "보내는 중…" : "학생에게 보내기"}
+          {pending ? "전달하는 중…" : "학생에게 전달"}
         </Button>
       </div>
     </div>
   );
 }
 
-/** 보낸 지시 한 건 — 보낸 사람·시각, 학생 확인 여부, 출처(학부모 요청 원문은 접어 둔다) */
+/** 전달한 글 한 건 — 전달한 사람·시각, 학생 확인·이행 확인 여부, 출처(학부모 요청 원문은 접어 둔다) */
 export function SentInstruction({ item, showStudent = false }: { item: StaffInstructionView; showStudent?: boolean }) {
   return (
     <li className="py-x3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x1_5">
-        <StatusBadge tone={item.request ? "warn" : "gray"}>{item.request ? "학부모 요청" : "바로 지시"}</StatusBadge>
+        <StatusBadge tone={item.request ? "warn" : "gray"}>{item.request ? "학부모 요청" : "바로 전달"}</StatusBadge>
         {showStudent && (
           <Link
             href={`/students/${item.student.id}`}
@@ -164,16 +172,18 @@ export function SentInstruction({ item, showStudent = false }: { item: StaffInst
           </Link>
         )}
         <span className="ml-auto">
-          {item.ackedAt ? (
-            <StatusBadge tone="ok">학생 확인 {fmt(item.ackedAt)}</StatusBadge>
+          {item.doneAt ? (
+            <StatusBadge tone="ok">이행 확인 {fmt(item.doneAt)}</StatusBadge>
+          ) : item.ackedAt ? (
+            <StatusBadge tone="info">학생 확인 {fmt(item.ackedAt)}</StatusBadge>
           ) : (
-            <StatusBadge tone="warn">확인 전</StatusBadge>
+            <StatusBadge tone="warn">학생 확인 전</StatusBadge>
           )}
         </span>
       </div>
       <p className="mt-x1_5 whitespace-pre-wrap break-words t4-regular text-fg-neutral">{item.content}</p>
       <p className="mt-x1 t3-regular tabular-nums text-fg-neutral-subtle">
-        보낸 사람 {item.sentByName ?? "운영진"} · {fmt(item.sentAt ?? item.createdAt)}
+        {item.sentByName ?? "운영진"} · {fmt(item.sentAt ?? item.createdAt)} 전달함
       </p>
       {item.request && (
         <details className="group mt-x2">
@@ -193,7 +203,7 @@ export function SentInstruction({ item, showStudent = false }: { item: StaffInst
   );
 }
 
-/** 학생 상세·멘토링 상세 — 이 학생에게 보낸 지시 + 바로 지시하기 */
+/** 학생 상세·멘토링 상세 — 이 학생에게 전달한 글 + 바로 전달 */
 export function InstructionPanel({
   studentId,
   studentName,
@@ -208,7 +218,7 @@ export function InstructionPanel({
     <div className="flex flex-col gap-x4">
       <div className="flex items-center justify-between gap-x2">
         <div className="flex min-w-0 items-center gap-x1_5">
-          <span className="t4-bold text-fg-neutral">학생 지시</span>
+          <span className="t4-bold text-fg-neutral">전달 사항</span>
           <CountBadge count={unacked} />
         </div>
         <SectionLink href="/instructions">학부모 요청 처리하기</SectionLink>
@@ -217,7 +227,7 @@ export function InstructionPanel({
       <DirectInstructionForm studentId={studentId} />
 
       {items.length === 0 ? (
-        <EmptyState compact icon={SendHorizontal} title={`${studentName} 학생에게 보낸 지시가 없어요`} />
+        <EmptyState compact icon={SendHorizontal} title={`${studentName} 학생에게 전달한 내용이 없어요`} />
       ) : (
         <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted pt-x3">
           {items.map((item) => (

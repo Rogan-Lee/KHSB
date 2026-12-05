@@ -38,7 +38,7 @@ export function splitKind(content: string) {
   return m ? { kind: m[1], text: content.slice(m[0].length) } : { kind: null, text: content };
 }
 
-/** 학생에게 보낼 지시 입력 — 글자 수 · 출처 안내 · 부모님 언급 경고 */
+/** 학생에게 전달할 내용 입력 — 글자 수 · 출처 안내 · 부모님 언급 경고 */
 export function InstructionField({
   header,
   value,
@@ -75,14 +75,20 @@ export function InstructionField({
   );
 }
 
-/** 보낸 지시 한 건 — 출처(학부모 요청 원문) · 보낸 사람 · 학생 확인 */
+/** 전달한 글 한 건 — 출처(학부모 요청 원문) · 보낸 사람 · 학생 확인 · 이행 확인(웹에서만 남긴다) */
 export function InstructionItem({ item, showStudent = false }: { item: StaffInstruction; showStudent?: boolean }) {
   const request = item.request ? { ...splitKind(item.request.content), by: item.request.createdByName } : null;
   return (
     <View style={{ gap: space.x2 }}>
       <View style={s.row}>
-        {request ? <Badge tone="brand">학부모 요청</Badge> : <Badge tone="gray">바로 지시</Badge>}
-        {item.ackedAt ? <Badge tone="ok">학생 확인</Badge> : <Badge tone="warn">확인 전</Badge>}
+        {request ? <Badge tone="brand">학부모 요청</Badge> : <Badge tone="gray">바로 전달</Badge>}
+        {item.doneAt ? (
+          <Badge tone="ok">이행 확인</Badge>
+        ) : item.ackedAt ? (
+          <Badge tone="ok">학생 확인</Badge>
+        ) : (
+          <Badge tone="warn">확인 전</Badge>
+        )}
       </View>
       {showStudent ? <Text variant="t5-bold">{`${item.student.name} · ${item.student.grade}`}</Text> : null}
       <Text variant="t5-regular" selectable>
@@ -106,6 +112,7 @@ export function InstructionItem({ item, showStudent = false }: { item: StaffInst
           item.sentByName ? `보낸 사람 ${item.sentByName}` : null,
           item.sentAt ? formatDecidedAt(item.sentAt) : null,
           item.ackedAt ? `학생 확인 ${formatDecidedAt(item.ackedAt)}` : null,
+          item.doneAt ? `이행 확인 ${formatDecidedAt(item.doneAt)}` : null,
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -180,7 +187,7 @@ export function RequestDetail({
     setBusy('send');
     try {
       await sendInstruction({ studentId: item.student.id, content, requestId: item.id, draftId: draft?.id });
-      toast(`${item.student.name} 학생에게 보냈어요`, 'success');
+      toast(`${item.student.name} 학생에게 전달했어요`, 'success');
       onDone();
     } catch (e) {
       toast(errorText(e), 'error');
@@ -233,7 +240,7 @@ export function RequestDetail({
   async function checkOnly() {
     if (busy) return;
     const ok = await confirm({
-      title: '지시 없이 확인만 할까요?',
+      title: '전달하지 않고 확인만 할까요?',
       message: '학생에게는 아무것도 가지 않고, 이 요청은 처리한 걸로 바뀌어요.',
       confirmText: '확인만',
     });
@@ -285,7 +292,7 @@ export function RequestDetail({
       <InstructionField
         header={
           <>
-            <Text variant="t5-medium">학생에게 보낼 지시</Text>
+            <Text variant="t5-medium">학생에게 전달할 내용</Text>
             {draft ? <Badge tone="violet">AI 초안</Badge> : null}
           </>
         }
@@ -338,7 +345,7 @@ export function RequestDetail({
         disabled={!content || (!!busy && busy !== 'send')}
         onPress={() => void send()}
         style={{ flex: 2 }}>
-        학생에게 보내기
+        학생에게 전달
       </Button>
     </>
   );

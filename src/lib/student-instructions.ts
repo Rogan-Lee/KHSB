@@ -1,5 +1,6 @@
-// 학생 지시 — 운영진이 학생에게 내리는 지시. 학부모 요청이 들어오면 AI 가 지시 초안을 미리 써 두고,
-// 운영진이 고쳐서 보내면(승인) 학생에게 전달된다. 학부모 요청 없이 바로 보내는 지시도 같은 표.
+// 전달 사항(화면 이름: 운영진 "학부모 요청", 학생 "선생님 전달 사항" · 코드·표 이름은 instruction 그대로) —
+// 운영진이 학생에게 전달하는 짧은 글. 학부모 요청이 들어오면 AI 가 초안을 미리 써 두고,
+// 운영진이 고쳐서 보내면(승인) 학생에게 전달된다. 학부모 요청 없이 바로 전달하는 글도 같은 표.
 //
 // 원장 결정(2026-11-16): 학생에게는 학부모 요청이라는 사실을 보이지 않는다 → 학생용 응답은
 // studentSelect·toStudentView 만 쓴다(원본 요청을 아예 읽지 않음). 학부모는 자기 요청에서 나온 지시 문장을 본다.
@@ -9,6 +10,7 @@
 import { z } from "zod";
 
 import { groqChat } from "@/lib/groq";
+import { parseReplier } from "@/lib/inquiry-reply";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { notifyAssignedStaffOfParentRequest, sendMobilePush } from "@/lib/mobile-push";
 import { parseMobileBody } from "@/lib/mobile-parent-services";
@@ -42,6 +44,7 @@ const studentSelect = {
   sentByName: true,
   sentAt: true,
   ackedAt: true,
+  doneAt: true,
 } as const;
 
 type StudentRow = {
@@ -50,6 +53,7 @@ type StudentRow = {
   sentByName: string | null;
   sentAt: Date | null;
   ackedAt: Date | null;
+  doneAt: Date | null;
 };
 
 export function toStudentView(r: StudentRow) {
@@ -59,6 +63,8 @@ export function toStudentView(r: StudentRow) {
     sentByName: r.sentByName,
     sentAt: r.sentAt?.toISOString() ?? null,
     ackedAt: r.ackedAt?.toISOString() ?? null,
+    /** 운영진이 이행을 확인한 시각 (메모와 확인한 사람은 운영진만 본다) */
+    doneAt: r.doneAt?.toISOString() ?? null,
   };
 }
 
@@ -143,8 +149,10 @@ export async function getInstructionInbox() {
       draft: r.instructions[0] ?? null,
       /** 학부모가 앱으로 보낸 문의만 답장할 수 있다 (운영진이 대신 적은 요청은 갈 곳이 없다) */
       canReply: fromParent.has(`${r.createdById}:${r.student.id}`),
-      /** 이미 나간 답장 — byName 이 "AI 안내" 면 자동 답장 */
-      reply: r.reply ? { content: r.reply, at: r.repliedAt?.toISOString() ?? null, byName: r.repliedByName ?? "운영진" } : null,
+      /** 이미 나간 답장 — ai 면 캐릭터가 먼저 답한 것 (name 은 캐릭터 이름, 아니면 직원 이름) */
+      reply: r.reply
+        ? { content: r.reply, at: r.repliedAt?.toISOString() ?? null, ...parseReplier(r.repliedByName) }
+        : null,
     })),
     sent: sent.map(toStaffView),
   };
@@ -198,8 +206,8 @@ const sendSchema = z.object({
   content: z
     .string()
     .trim()
-    .min(2, "지시 내용을 적어 주세요")
-    .max(INSTRUCTION_MAX_LEN, `지시는 ${INSTRUCTION_MAX_LEN}자까지 쓸 수 있어요`),
+    .min(2, "전달할 내용을 적어 주세요")
+    .max(INSTRUCTION_MAX_LEN, `전달 사항은 ${INSTRUCTION_MAX_LEN}자까지 쓸 수 있어요`),
   /** 학부모 요청(Communication.id)에서 나온 지시면 */
   requestId: z.string().min(1).optional(),
   /** AI 초안을 고쳐 보내면 그 초안 id */
@@ -296,7 +304,7 @@ export async function sendInstructionPushes(push: InstructionPush) {
       studentUser &&
         sendMobilePush({
           authUserIds: [studentUser.id],
-          title: `${push.sentByName} 선생님의 지시`,
+          title: `${push.sentByName} 선생님의 전달 사항`,
           body,
           category: "SYSTEM",
           data: { url: "/(student)/instructions" },
@@ -326,7 +334,7 @@ export async function ackInstruction(studentId: string, id: string) {
       where: { id, studentId, sentAt: { not: null } },
       select: { id: true },
     });
-    if (!exists) throw new MobileApiError("지시를 찾을 수 없습니다", 404);
+    if (!exists) throw new MobileApiError("전달 사항을 찾을 수 없습니다", 404);
   }
   return { ok: true as const };
 }
@@ -368,7 +376,7 @@ async function askAiForInstruction(requestText: string, grade: string, studentId
   try {
     // 학생 이름은 보내지 않는다 — 요청 글에 적혀 있으면 가명으로 바뀐다
     const result = await groqChat({
-      feature: "학생 지시 초안",
+      feature: "전달 사항 초안",
       targets: [{ name: studentName }],
       studentId,
       messages: [

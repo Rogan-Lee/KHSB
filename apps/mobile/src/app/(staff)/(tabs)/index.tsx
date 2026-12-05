@@ -96,7 +96,7 @@ function buildPriorities(p: StaffTodayResponse['priorities'], caps: StaffCapabil
         icon: ClipboardPen,
         tone: 'violet',
         title: '학부모 요청',
-        description: 'AI 초안을 확인하고 학생에게 지시해 주세요',
+        description: 'AI 초안을 확인하고 학생에게 전달해 주세요',
         count: instructions,
         href: STAFF_DEST.instructions.href,
       },
