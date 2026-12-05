@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { NativeSelect } from "@/components/admin/native-select";
 import { Button } from "@/components/ui/button";
-import { BELL_SOUNDS, bellSound, type BellKind } from "@/lib/bell-sounds";
+import { BELL_SOUND_GROUPS, bellSound, type BellKind } from "@/lib/bell-sounds";
 
 import { previewChime } from "./chime";
 
@@ -40,10 +40,14 @@ export function SoundRow({
           wrapperClassName="min-w-0 flex-1 sm:w-44 sm:flex-none"
           className="h-11 max-md:t5-regular"
         >
-          {BELL_SOUNDS.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
+          {BELL_SOUND_GROUPS.map((g) => (
+            <optgroup key={g.name} label={g.name}>
+              {g.sounds.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </NativeSelect>
         <Button
