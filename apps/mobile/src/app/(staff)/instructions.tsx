@@ -14,7 +14,7 @@ import { useResponsive } from '@/lib/responsive';
 type Tab = 'pending' | 'sent';
 
 /**
- * 학부모 요청 — 요청마다 AI 초안을 고쳐 학생에게 전달하거나 확인만 한다. 전달한 글과 학생 확인·이행 확인도 여기서.
+ * 학부모 요청 — 요청마다 AI 초안을 고쳐 학생에게 전달하거나 확인만 한다. 전달한 글의 학생 확인·결과·학부모 답장도 여기서.
  * 학생은 학부모 요청이라는 걸 모른다 (서버가 원문을 학생에게 주지 않음).
  */
 export default function StaffInstructionsScreen() {
@@ -85,7 +85,7 @@ export default function StaffInstructionsScreen() {
             {sent.map((item, i) => (
               <Fragment key={item.id}>
                 {i > 0 ? <Divider /> : null}
-                <InstructionItem item={item} showStudent />
+                <InstructionItem item={item} showStudent onChanged={reload} />
               </Fragment>
             ))}
           </Stack>

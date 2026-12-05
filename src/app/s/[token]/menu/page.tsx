@@ -134,7 +134,7 @@ export default async function StudentPortalMenuPage({
     { href: `${root}/network`, label: "네트워크 사용 신청", description: "와이파이·사이트·앱", icon: Wifi, tone: "info" },
   ];
   if (lunchMenuCount > 0)
-    life.push({ href: `${root}/lunch`, label: "점심 도시락", icon: Utensils, tone: "warn", value: "신청 가능" });
+    life.push({ href: `${root}/lunch`, label: "도시락", icon: Utensils, tone: "warn", value: "신청 가능" });
   if (examApplyOpenCount > 0)
     life.push({ href: `${root}/exam`, label: "모의고사 신청", icon: GraduationCap, tone: "violet", value: `접수 중 ${examApplyOpenCount}건` });
 

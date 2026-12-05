@@ -1,10 +1,9 @@
 "use server";
 
-import Groq from "groq-sdk";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/lib/auth";
-import { GROQ_MODEL } from "@/lib/groq";
+import { groqChat } from "@/lib/groq";
 import { prisma } from "@/lib/prisma";
 import { isFullAccess, requireStaff } from "@/lib/roles";
 import {
@@ -39,7 +38,12 @@ export async function draftMentoringFromRecording(
 
   const mentoring = await prisma.mentoring.findUnique({
     where: { id: mentoringId },
-    select: { mentorId: true, student: { select: { name: true, grade: true } } },
+    select: {
+      mentorId: true,
+      studentId: true,
+      student: { select: { name: true, grade: true } },
+      mentor: { select: { name: true } },
+    },
   });
   if (!mentoring) return { ok: false, message: "멘토링을 찾을 수 없습니다" };
 
@@ -54,7 +58,8 @@ export async function draftMentoringFromRecording(
     throw new Error("Forbidden");
   }
 
-  const transcripts = await ensureTranscripts(segments);
+  const who = { studentId: mentoring.studentId, actorId: session.user.id };
+  const transcripts = await ensureTranscripts(segments, who);
   const missingSegments = transcripts.filter((t) => t === null).length;
   const transcript = transcripts.filter(Boolean).join("\n");
   if (!transcript.trim()) {
@@ -68,20 +73,19 @@ export async function draftMentoringFromRecording(
   }
 
   const prompt = buildRecordingDraftPrompt(mentoring.student.name, mentoring.student.grade, transcript);
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
   let raw: string;
   try {
-    const completion = await groq.chat.completions.create({
-      model: GROQ_MODEL,
-      temperature: 0.2,
-      max_tokens: 3000,
-      response_format: { type: "json_object" },
+    // groqChat 이 학생·멘토·다른 재원생 이름을 가명으로 바꾸고 연락처·민감 문장을 뺀 뒤 보내고, 전송 이력을 남긴다
+    raw = await groqChat({
+      feature: "멘토링 녹음 초안",
+      targets: [{ name: mentoring.student.name }, { name: mentoring.mentor.name, label: "멘토" }],
+      ...who,
       messages: [
         { role: "system", content: prompt.systemPrompt },
         { role: "user", content: prompt.userPrompt },
       ],
+      options: { temperature: 0.2, max_tokens: 3000, response_format: { type: "json_object" } },
     });
-    raw = completion.choices[0]?.message?.content ?? "{}";
   } catch (err) {
     console.error("[draftMentoringFromRecording] Groq 호출 실패:", err);
     return {

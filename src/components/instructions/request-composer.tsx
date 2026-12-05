@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { runAction } from "./instruction-panel";
+import { copyParentReply, runAction } from "./instruction-panel";
 import type { ReplySources } from "./request-detail";
 
 type Mode = "reply" | "deliver";
@@ -124,7 +124,17 @@ export function RequestComposer({
           sendInstructionAction({ studentId: thread.student.id, content: deliver, requestId: thread.id, draftId }),
         );
         if (!sent) return;
-        toast.success("학생에게 전달했어요");
+        const { replyText } = sent;
+        if (replyText && !thread.parentInApp) {
+          // 앱을 쓰지 않는 학부모 — 전달했다는 답장을 운영진이 직접 보낸다
+          toast.success("학생에게 전달했어요", {
+            description: "앱을 쓰지 않는 학부모예요. 답장을 직접 보낸 뒤 전달한 글에서 보냈어요로 기록해 주세요.",
+            action: { label: "답장 복사", onClick: () => void copyParentReply(replyText) },
+            duration: 15000,
+          });
+        } else {
+          toast.success("학생에게 전달했어요");
+        }
         setDeliver("");
         setDraftId(undefined);
       }

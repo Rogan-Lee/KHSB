@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 
+import { isGuidanceRequest } from "@/lib/guidance-request";
 import { aiReplier, INQUIRY_REPLY_MAX_LEN, parseReplier } from "@/lib/inquiry-reply";
 import { draftInquiryReply, getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 import { MobileApiError } from "@/lib/mobile-auth";
@@ -52,14 +53,19 @@ async function loadInquiry(requestId: string) {
   return { ...request, fromParent };
 }
 
-async function pushReply(request: { createdById: string; studentId: string; student: { name: string } }, reply: string) {
+async function pushReply(
+  request: { createdById: string; studentId: string; content: string; student: { name: string } },
+  reply: string,
+) {
+  // 지도 요청은 앱에서 문의와 떨어진 화면이다 — 새 앱은 kind 가 guidance 면 그 화면을 연다 (예전 앱은 url 대로 문의 목록)
+  const guidance = isGuidanceRequest(request.content);
   await sendMobilePush({
     authUserIds: [request.createdById],
-    title: `${request.student.name} 문의에 답장이 왔어요`,
+    title: `${request.student.name} ${guidance ? "지도 요청" : "문의"}에 답장이 왔어요`,
     // 답장 화면이 없는 예전 앱에서도 읽히게 본문에 답장을 넣는다
     body: reply.slice(0, 150),
     category: "SYSTEM",
-    data: { kind: "inquiry-reply", studentId: request.studentId, url: "/(parent)/inquiries" },
+    data: { kind: guidance ? "guidance" : "inquiry-reply", studentId: request.studentId, url: "/(parent)/inquiries" },
   }).catch((error) => console.error("[inquiry reply:push]", error));
 }
 

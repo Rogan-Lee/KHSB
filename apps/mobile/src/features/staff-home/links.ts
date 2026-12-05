@@ -84,7 +84,7 @@ export const STAFF_DEST: Record<StaffDest, DestDef> = {
   // 학부모 요청 → 학생에게 전달 — 서버 /staff/instructions 가 전 직원(requireMobileAnyStaff)
   instructions: { label: '학부모 요청', icon: ClipboardPen, tone: 'violet', href: route('/(staff)/instructions'), can: always },
   suggestions: { label: '건의사항', icon: MessageSquareText, tone: 'warn', href: route('/(staff)/suggestions'), can: offline },
-  lunch: { label: '점심 도시락', short: '점심', icon: Utensils, tone: 'warn', href: route('/(staff)/lunch'), can: offline },
+  lunch: { label: '도시락', icon: Utensils, tone: 'warn', href: route('/(staff)/lunch'), can: offline },
   // 수행평가 — 서버 /staff/tasks 가 전 직원(requireMobileAnyStaff, 담당 학생 범위)
   tasks: { label: '수행평가', icon: BookOpenCheck, tone: 'info', href: route('/(staff)/tasks'), can: always },
   vocab: { label: '영단어 시험', short: '영단어', icon: SpellCheck, tone: 'info', href: route('/(staff)/vocab'), can: offline },

@@ -1,13 +1,14 @@
 "use client";
 
 import { Inbox, SearchX } from "lucide-react";
+import { isResultDue } from "@/lib/guidance-request";
 import type { ParentRequestInbox, RequestThread } from "@/lib/parent-request-inbox";
 import { EmptyState, SearchField, StatusBadge, type Tone } from "@/components/backoffice/ui";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn, timeAgo } from "@/lib/utils";
-import { deliveryStep, STEP_TONE, type StepLabels } from "./request-steps";
+import { deliveryStep, sentAtOf, STEP_TONE, type StepLabels } from "./request-steps";
 
-export const INBOX_TABS = ["open", "confirm", "all", "direct"] as const;
+export const INBOX_TABS = ["open", "followUp", "all", "direct"] as const;
 export type InboxTab = (typeof INBOX_TABS)[number];
 export type DirectDelivery = ParentRequestInbox["direct"][number];
 
@@ -20,7 +21,11 @@ export type InboxRow = {
   at: string;
   preview: string;
   kind: string | null;
+  /** 운영진이 붙여 넣어 등록한 요청을 받은 경로 ("카카오톡"·"문자"·"전화") */
+  channel: string | null;
   chip: { label: string; tone: Tone };
+  /** 챙길 일 — "답장 보낼 때"(직접 알릴 내용이 남음) · "경과 남길 때"(전달한 지 며칠 지남) */
+  due: string[];
   open: boolean;
   aiPending: boolean;
 };
@@ -35,7 +40,12 @@ export function threadRow(t: RequestThread, labels: StepLabels): InboxRow {
     at: t.createdAt,
     preview: t.content,
     kind: t.kindLabel,
+    channel: t.channel,
     chip: checkedOnly ? { label: "확인만 함", tone: "gray" } : { label: labels[t.step], tone: STEP_TONE[t.step] },
+    due: [
+      ...(t.deliveries.some((d) => d.replyDue) ? ["답장 보낼 때"] : []),
+      ...(t.deliveries.some((d) => isResultDue(d)) ? ["경과 남길 때"] : []),
+    ],
     open: t.open,
     aiPending: !!t.reply?.ai && t.open,
   };
@@ -46,20 +56,28 @@ export function directRow(d: DirectDelivery, labels: StepLabels): InboxRow {
   return {
     id: d.id,
     name: d.student.name,
-    by: d.sentByName,
-    at: d.sentAt,
+    by: d.sentByName ?? "운영진",
+    at: sentAtOf(d),
     preview: d.content,
     kind: null,
+    channel: null,
     chip: { label: labels[step], tone: STEP_TONE[step] },
+    due: [],
     open: false,
     aiPending: false,
   };
 }
 
 const EMPTY: Record<InboxTab, { title: string; description: string }> = {
-  open: { title: "처리할 요청이 없어요", description: "학부모가 앱에서 요청을 남기면 여기에 모여요." },
-  confirm: { title: "이행 확인할 요청이 없어요", description: "학생에게 전달하고 이행 확인이 남은 요청이 여기에 모여요." },
-  all: { title: "받은 요청이 없어요", description: "학부모가 앱에서 요청을 남기면 여기에 모여요." },
+  open: {
+    title: "처리할 요청이 없어요",
+    description: "학부모가 앱에서 요청을 남기거나, 카카오톡·문자로 받은 글을 붙여 넣어 등록하면 여기에 모여요.",
+  },
+  followUp: { title: "이후 경과를 남길 요청이 없어요", description: "학생에게 전달하고 이후 경과가 남은 요청이 여기에 모여요." },
+  all: {
+    title: "받은 요청이 없어요",
+    description: "학부모가 앱에서 요청을 남기거나, 카카오톡·문자로 받은 글을 붙여 넣어 등록하면 여기에 모여요.",
+  },
   direct: { title: "바로 전달한 내용이 없어요", description: "학부모 요청 없이 학생에게 전달한 글이 여기에 모여요." },
 };
 
@@ -88,7 +106,7 @@ export function RequestList({
 }) {
   const tabs: { value: InboxTab; label: string; count?: number }[] = [
     { value: "open", label: "처리 전", count: counts.open },
-    { value: "confirm", label: "이행 확인 전", count: counts.toConfirm },
+    { value: "followUp", label: "이후 경과 전", count: counts.toFollowUp },
     { value: "all", label: "전체" },
     { value: "direct", label: "바로 전달" },
   ];
@@ -161,7 +179,13 @@ export function RequestList({
                     <span className="w-full truncate t3-regular text-fg-neutral-muted">{r.preview}</span>
                     <span className="flex flex-wrap items-center gap-x1">
                       {r.kind && <StatusBadge tone="gray">{r.kind}</StatusBadge>}
+                      {r.channel && <StatusBadge tone="gray">{r.channel}</StatusBadge>}
                       <StatusBadge tone={r.chip.tone}>{r.chip.label}</StatusBadge>
+                      {r.due.map((label) => (
+                        <StatusBadge key={label} tone="warn">
+                          {label}
+                        </StatusBadge>
+                      ))}
                       {r.aiPending && <StatusBadge tone="violet">AI가 답함 · 확인 필요</StatusBadge>}
                     </span>
                   </button>

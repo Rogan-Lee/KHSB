@@ -14,6 +14,8 @@ import { getStudentsForReportDispatch } from "@/actions/parent-reports";
 import { isFullAccess, isStaff, isOnlineStaff } from "@/lib/roles";
 import { PageHeader, Section, StatCard, StatCards } from "@/components/backoffice/ui";
 import { latestIdsPerGroup } from "@/lib/db/latest-per-group";
+import { mentoringViews } from "@/lib/mentoring-view";
+import { todayKST } from "@/lib/utils";
 import { redirect } from "next/navigation";
 
 export const revalidate = 10;
@@ -38,7 +40,8 @@ export default async function MentoringPage({
   const isDirector = isFullAccess(session?.user?.role);
   const canEditAnnouncement = isStaff(session?.user?.role) || isOnlineStaff(session?.user?.role);
   const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // KST 달력 날짜 — 서버 시간대(UTC)와 무관하게, 목록의 "오늘" 칩과 같은 기준
+  const today = todayKST().toISOString().slice(0, 10);
 
   // 조회 범위(서버 필터). 기본값은 전체(필터 없음) — from/to 가 있을 때만 범위 적용.
   // 멘토/취소/원생명/리포트유무 등은 클라이언트에서 즉시 필터.
@@ -150,11 +153,12 @@ export default async function MentoringPage({
 
   // 오늘 요약 — 이미 불러온 목록에서 계산(추가 쿼리 없음). 조회 기간이 오늘을 벗어나면 표시하지 않는다.
   const includesToday = !hasRange || (initialFrom <= today && today <= initialTo);
-  const todayMentorings = includesToday
-    ? mentorings.filter((m) => toIsoDate(m.scheduledAt) === today && m.status !== "CANCELLED")
-    : [];
+  const views = mentorings.map((m) => ({ status: m.status, ...mentoringViews(m, now) }));
+  const todayMentorings = includesToday ? views.filter((v) => v.today && v.status !== "CANCELLED") : [];
   const todayDone = todayMentorings.filter((m) => m.status === "COMPLETED").length;
   const todayLeft = todayMentorings.filter((m) => m.status === "SCHEDULED").length;
+  // 밀린 기록 — 예정 시각이 지났는데 아직 예정 상태 (조회 기간 안, 멘토 전체)
+  const overdueCount = views.filter((v) => v.overdue).length;
   const priorityStudentIds = new Set(
     todaySlots.flatMap((slot) => slot.candidates.filter((c) => c.priority === 1).map((c) => c.studentId))
   );
@@ -184,7 +188,7 @@ export default async function MentoringPage({
 
       <div className="flex flex-col gap-x8">
         {/* 오늘 요약 */}
-        <StatCards cols={4}>
+        <StatCards cols={5}>
           <StatCard
             label="오늘 멘토링"
             value={includesToday ? todayMentorings.length : "—"}
@@ -199,6 +203,13 @@ export default async function MentoringPage({
             sub="오늘 예정 중 완료 처리 전"
           />
           <StatCard
+            label="밀린 기록"
+            value={overdueCount}
+            unit="건"
+            tone={overdueCount > 0 ? "warn" : "gray"}
+            sub="예정 시각이 지났는데 아직 예정 상태 · 멘토 전체"
+          />
+          <StatCard
             label="우선 멘토링 대상"
             value={priorityStudentIds.size}
             unit="명"
@@ -210,6 +221,7 @@ export default async function MentoringPage({
             value={checkedInStudentIds.size}
             unit="명"
             sub={`오늘 근무 멘토 ${todaySlots.length}명`}
+            className="col-span-2 lg:col-span-1"
           />
         </StatCards>
 

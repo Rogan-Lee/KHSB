@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { isStaff, isFullAccess } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { currentYearMonthKST } from "@/lib/online/month";
+import { todayKST } from "@/lib/utils";
 import { LunchAdmin } from "./_components/lunch-admin";
 import { NOT_DEMO } from "@/lib/student-filters";
 
@@ -27,8 +28,8 @@ export default async function LunchAdminPage({
   const [menus, orders, changeRequests, students, setting] = await Promise.all([
     // 아래 props 매핑에 쓰는 컬럼만 select (include 는 전 컬럼)
     prisma.lunchMenu.findMany({
-      orderBy: { date: "asc" },
-      select: { id: true, date: true, name: true, price: true, buffer: true, closed: true },
+      orderBy: [{ date: "asc" }, { meal: "asc" }], // enum 선언 순서 = 중식 → 석식
+      select: { id: true, date: true, meal: true, name: true, price: true, buffer: true, closed: true },
     }),
     prisma.lunchOrder.findMany({
       orderBy: { createdAt: "asc" },
@@ -37,6 +38,7 @@ export default async function LunchAdminPage({
         paidStatus: true,
         memo: true,
         depositClaimedAt: true,
+        paidAt: true,
         student: { select: { id: true, name: true, grade: true, parentPhone: true } },
         items: {
           select: {
@@ -44,7 +46,7 @@ export default async function LunchAdminPage({
             menuId: true,
             price: true,
             received: true,
-            menu: { select: { date: true, name: true } },
+            menu: { select: { date: true, meal: true, name: true } },
           },
         },
       },
@@ -83,10 +85,12 @@ export default async function LunchAdminPage({
   return (
     <LunchAdmin
       ym={ym}
+      today={ymd(todayKST())}
       canIssueLinks={isFullAccess(session.user.role)}
       menus={menus.map((m) => ({
         id: m.id,
         date: ymd(m.date),
+        meal: m.meal,
         name: m.name,
         price: m.price,
         buffer: m.buffer,
@@ -101,10 +105,12 @@ export default async function LunchAdminPage({
         paidStatus: o.paidStatus,
         memo: o.memo,
         depositClaimed: !!o.depositClaimedAt,
+        paidAt: o.paidAt?.toISOString() ?? null,
         items: o.items.map((i) => ({
           id: i.id,
           menuId: i.menuId,
           date: ymd(i.menu.date),
+          meal: i.menu.meal,
           name: i.menu.name,
           price: i.price,
           received: i.received,

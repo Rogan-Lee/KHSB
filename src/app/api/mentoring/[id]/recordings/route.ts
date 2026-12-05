@@ -67,7 +67,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: "지원하지 않는 녹음 형식입니다" }, { status: 415 });
   }
 
-  const mentoring = await prisma.mentoring.findUnique({ where: { id: mentoringId }, select: { id: true } });
+  const mentoring = await prisma.mentoring.findUnique({ where: { id: mentoringId }, select: { studentId: true } });
   if (!mentoring) {
     return NextResponse.json({ error: "멘토링 기록을 찾을 수 없습니다" }, { status: 404 });
   }
@@ -122,7 +122,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   // 받아쓰기는 실패해도 올리기는 성공이다 — transcript 가 null 로 남아 초안을 만들 때 다시 시도한다.
-  const transcript = await transcribeAudio(audio, mimeType);
+  const transcript = await transcribeAudio(audio, mimeType, {
+    studentId: mentoring.studentId,
+    actorId: session.user.id,
+  });
   if (transcript !== null) {
     await prisma.mentoringRecordingSegment.update({ where: { id: segmentId }, data: { transcript } });
   }

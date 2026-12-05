@@ -48,6 +48,7 @@ const STATIC_ROUTES = new Set([
   '/(parent)/lunch',
   '/(parent)/exams',
   '/(parent)/inquiries',
+  '/(parent)/guidance',
   '/(parent)/notices',
   '/(parent)/requests',
   '/(parent)/tuition',
@@ -126,6 +127,9 @@ export function resolveNotificationHref(data: Record<string, unknown> | null | u
       return base;
     case '/(staff)/tasks':
       return taskId ? `/(staff)/tasks/${taskId}` : base;
+    case '/(parent)/inquiries':
+      // 지도 요청 알림 — 서버는 예전 앱도 열 수 있게 url 을 문의 화면으로 두고 kind 로 구분해 보낸다
+      return data.kind === 'guidance' ? '/(parent)/guidance' : base;
     default:
       return base;
   }

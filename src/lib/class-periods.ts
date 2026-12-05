@@ -54,3 +54,14 @@ export function currentPeriodNo(date: string, hhmm: string): number {
   for (const p of periodsFor(date)) if (p.start <= hhmm) no = p.no;
   return no;
 }
+
+export type Bell = { minute: number; time: string; kind: "start" | "end"; no: number };
+
+/** 그날 울릴 종 — 교시마다 시작·끝. minute 은 그날 KST 0시부터의 분("24:00" = 1440). 시각 순. */
+export function bellsFor(date: string): Bell[] {
+  const minute = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  return periodsFor(date).flatMap((p): Bell[] => [
+    { minute: minute(p.start), time: p.start, kind: "start", no: p.no },
+    { minute: minute(p.end), time: p.end, kind: "end", no: p.no },
+  ]);
+}

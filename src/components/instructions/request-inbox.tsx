@@ -8,7 +8,7 @@ import { useStickyState } from "@/hooks/use-sticky-state";
 import { EmptyState } from "@/components/backoffice/ui";
 import { cn, matchesSearch } from "@/lib/utils";
 import { RequestDetail, type ReplySources } from "./request-detail";
-import { directRow, RequestList, threadRow, type InboxTab } from "./request-list";
+import { directRow, INBOX_TABS, RequestList, threadRow, type InboxTab } from "./request-list";
 import { dateTime, deliveryStep, deliveryStepRows, STEP_TONE, threadStepRows, type StepLabels } from "./request-steps";
 import { DirectPane, RequestThreadPane } from "./request-thread";
 
@@ -39,7 +39,9 @@ export function RequestInbox({
   const router = useRouter();
   const pathname = usePathname();
   const selectedId = useSearchParams().get("id");
-  const [tab, setTab] = useStickyState<InboxTab>("requests:tab", "open");
+  const [storedTab, setTab] = useStickyState<InboxTab>("requests:tab", "open");
+  // 저장된 값이 지금 없는 탭이면(탭 이름을 바꾸기 전에 남은 값) 처리 전으로
+  const tab = INBOX_TABS.includes(storedTab) ? storedTab : "open";
   const [query, setQuery] = useStickyState("requests:query", "");
   // 이번에 쓴 답장 초안의 근거 문서 (요청 id 별) — 아래 입력 카드와 오른쪽 정보 칸이 같이 본다
   const [docs, setDocs] = useState<Record<string, ReplySources>>({});
@@ -48,7 +50,7 @@ export function RequestInbox({
     tab === "direct"
       ? inbox.direct.filter((d) => matchesSearch(query, d.student.name, d.content)).map((d) => directRow(d, stepLabel))
       : inbox.threads
-          .filter((t) => (tab === "open" ? t.open : tab === "confirm" ? t.step === "DELIVERED" || t.step === "ACKED" : true))
+          .filter((t) => (tab === "open" ? t.open : tab === "followUp" ? t.step === "DELIVERED" || t.step === "ACKED" : true))
           .filter((t) => matchesSearch(query, t.student.name, t.content))
           .map((t) => threadRow(t, stepLabel));
 

@@ -1,12 +1,12 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Badge, color, Press, radius, space, Text } from '@/design';
 import type { ParentInquiry } from '@/lib/api/parent-services';
 
-import { kstDateLabel, kstDateTimeLabel, kstRelativeLabel } from './notice-format';
+import { kstDateTimeLabel, kstRelativeLabel } from './notice-format';
 
-/** 보낸 문의 한 건 — 종류 · 확인 상태 · 내용(길면 눌러서 펼치기) · 보낸 시각 · 받은 답장 · 학생에게 전달한 글(전달함 → 학생 확인 → 이행 확인) */
+/** 보낸 문의 한 건 — 종류 · 확인 상태 · 내용(길면 눌러서 펼치기) · 보낸 시각 · 받은 답장 · 학생에게 전달한 지시 */
 export function InquiryItem({ item }: { item: ParentInquiry }) {
   const [open, setOpen] = useState(false);
   const long = item.content.length > 90 || item.content.split('\n').length > 3;
@@ -65,40 +65,15 @@ export function InquiryItem({ item }: { item: ParentInquiry }) {
           <Text variant="t3-bold" color="neutralMuted">
             학생에게 전달했어요
           </Text>
-          {sent.map((it, i) => {
-            const steps = [
-              { label: '전달함', reached: true },
-              { label: '학생 확인', reached: !!it.ackedAt },
-              // 구버전 서버는 doneAt 을 주지 않는다 — 그때는 이행 확인 단계를 그리지 않는다
-              ...(it.doneAt !== undefined ? [{ label: '이행 확인', reached: !!it.doneAt }] : []),
-            ];
-            return (
-              <View key={i} style={{ gap: space.x1 }}>
-                <Text variant="t4-regular">{it.content}</Text>
-                <View style={s.meta}>
-                  {steps.map((step, j) => (
-                    <Fragment key={step.label}>
-                      {j > 0 && (
-                        <Text variant="t3-regular" color="neutralSubtle">
-                          ›
-                        </Text>
-                      )}
-                      <Badge tone={step.reached ? 'ok' : 'gray'}>{step.label}</Badge>
-                    </Fragment>
-                  ))}
-                </View>
-                {/* 언제 — 전달한 때와 가장 멀리 간 단계의 때 */}
-                <Text variant="t3-regular" color={it.doneAt || it.ackedAt ? 'neutralSubtle' : 'warning'} tabular>
-                  {kstRelativeLabel(it.sentAt)} 전달 ·{' '}
-                  {it.doneAt
-                    ? `이행 확인 ${kstDateLabel(it.doneAt)}`
-                    : it.ackedAt
-                      ? `학생 확인 ${kstDateTimeLabel(it.ackedAt)}`
-                      : '학생 확인 전'}
-                </Text>
-              </View>
-            );
-          })}
+          {sent.map((it, i) => (
+            <View key={i} style={{ gap: space.x0_5 }}>
+              <Text variant="t4-regular">{it.content}</Text>
+              <Text variant="t3-regular" color={it.ackedAt ? 'neutralSubtle' : 'warning'} tabular>
+                {kstRelativeLabel(it.sentAt)} 전달 ·{' '}
+                {it.ackedAt ? `학생 확인 ${kstDateTimeLabel(it.ackedAt)}` : '학생 확인 전'}
+              </Text>
+            </View>
+          ))}
         </View>
       )}
     </Press>

@@ -87,7 +87,8 @@ export function RequestDetail({
   labels: StepLabels;
   /** 진행 단계 아래 한 줄 (확인만 하고 닫은 요청) */
   note?: string | null;
-  student: { id: string; name: string; grade: string; school: string | null };
+  /** school 은 학부모 요청에만 있다 (바로 전달한 글은 학년까지) */
+  student: { id: string; name: string; grade: string; school?: string | null };
   /** 이 학생이 받은 학부모 요청 수 */
   requestCount: number;
   /** undefined 면 근거 문서 칸을 그리지 않는다 (AI 꺼짐 · 바로 전달), null 이면 아직 초안을 쓰지 않은 것 */

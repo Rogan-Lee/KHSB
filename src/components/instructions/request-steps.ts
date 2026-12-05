@@ -6,13 +6,13 @@ import type { Tone } from "@/components/backoffice/ui";
 
 export type StepLabels = Record<RequestStep, string>;
 
-/** 목록 칩·진행 단계가 같이 쓰는 색 — 요청(할 일) → 진행 중 → 이행 확인(끝) */
+/** 목록 칩·진행 단계가 같이 쓰는 색 — 요청(할 일) → 진행 중 → 이후 경과(끝) */
 export const STEP_TONE: Record<RequestStep, Tone> = {
   REQUESTED: "warn",
   REPLIED: "info",
   DELIVERED: "info",
   ACKED: "info",
-  DONE: "ok",
+  RESULT: "ok",
 };
 
 export type StepRow = {
@@ -24,29 +24,38 @@ export type StepRow = {
   partial?: string;
 };
 
-type DeliveryTimes = Pick<Delivery, "sentAt" | "ackedAt" | "doneAt">;
+type DeliveryTimes = {
+  sentAt: string | null;
+  createdAt: string;
+  ackedAt: string | null;
+  result: { at: string | null } | null;
+};
+
+/** 전달한 시각 — 전달한 글은 sentAt 이 늘 있다. 타입(toStudentView)만 null 을 허용해 만든 시각으로 받친다 */
+export const sentAtOf = (d: Pick<DeliveryTimes, "sentAt" | "createdAt">) => d.sentAt ?? d.createdAt;
 
 /** toISOString 문자열은 글자 순서가 곧 시간 순서다 */
 const latest = (times: string[]) => times.reduce<string | null>((max, t) => (!max || t > max ? t : max), null);
 
-function progress(deliveries: DeliveryTimes[], key: "ackedAt" | "doneAt") {
-  const hit = deliveries.flatMap((d) => d[key] ?? []);
+/** 전달한 글마다 그 단계를 지났는지(지난 시각) — 모두 지나야 지난 것이고, 일부만이면 건수를 적는다 */
+function progress(deliveries: DeliveryTimes[], passed: (d: DeliveryTimes) => { at: string | null } | null) {
+  const hit = deliveries.flatMap((d) => passed(d) ?? []);
   const reached = deliveries.length > 0 && hit.length === deliveries.length;
   return {
     reached,
-    at: reached ? latest(hit) : null,
+    at: reached ? latest(hit.flatMap((h) => h.at ?? [])) : null,
     partial: !reached && hit.length > 0 ? `${hit.length}/${deliveries.length}건` : undefined,
   };
 }
 
 /** 전달 한 건이 어디까지 갔는지 (requestStep 과 같은 기준) */
-export function deliveryStep(d: DeliveryTimes): RequestStep {
-  return d.doneAt ? "DONE" : d.ackedAt ? "ACKED" : "DELIVERED";
+export function deliveryStep(d: Pick<DeliveryTimes, "ackedAt" | "result">): RequestStep {
+  return d.result ? "RESULT" : d.ackedAt ? "ACKED" : "DELIVERED";
 }
 
 /**
  * 진행 단계 다섯 줄. 지금 단계보다 앞인데 하지 않은 단계는 skipped
- * (답장 없이 전달, 학생 확인 없이 이행 확인, 답장·전달 없이 확인만 한 요청).
+ * (답장 없이 전달, 학생 확인 없이 이후 경과, 답장·전달 없이 확인만 한 요청).
  */
 export function threadStepRows(t: {
   createdAt: string;
@@ -58,9 +67,9 @@ export function threadStepRows(t: {
   const rows = [
     { step: "REQUESTED" as const, reached: true, at: t.createdAt },
     { step: "REPLIED" as const, reached: !!t.reply, at: t.reply?.at ?? null },
-    { step: "DELIVERED" as const, reached: t.deliveries.length > 0, at: latest(t.deliveries.map((d) => d.sentAt)) },
-    { step: "ACKED" as const, ...progress(t.deliveries, "ackedAt") },
-    { step: "DONE" as const, ...progress(t.deliveries, "doneAt") },
+    { step: "DELIVERED" as const, reached: t.deliveries.length > 0, at: latest(t.deliveries.map(sentAtOf)) },
+    { step: "ACKED" as const, ...progress(t.deliveries, (d) => (d.ackedAt ? { at: d.ackedAt } : null)) },
+    { step: "RESULT" as const, ...progress(t.deliveries, (d) => d.result) },
   ];
   const current = rows.findIndex((r) => r.step === t.step);
   // 확인만 하고 닫은 요청 — 답장·전달은 하지 않기로 한 것
@@ -71,9 +80,10 @@ export function threadStepRows(t: {
   }));
 }
 
-/** 바로 전달한 글 — 요청·답장이 없으니 전달부터 세 줄 */
+/** 바로 전달한 글 — 요청·답장이 없고, 알릴 학부모가 없어 이후 경과도 남기지 않는다. 전달·학생 확인 두 줄 */
 export function deliveryStepRows(d: DeliveryTimes): StepRow[] {
-  return threadStepRows({ createdAt: d.sentAt, reply: null, deliveries: [d], step: deliveryStep(d), open: false }).slice(2);
+  const rows = threadStepRows({ createdAt: sentAtOf(d), reply: null, deliveries: [d], step: deliveryStep(d), open: false });
+  return rows.slice(2, 4);
 }
 
 const KST = "Asia/Seoul";
@@ -110,7 +120,7 @@ export function threadEvents(t: Pick<RequestThread, "createdAt" | "reply" | "del
   const rest: ThreadEvent[] = [
     // 답장 시각이 없으면(옛 자료) 요청 바로 뒤에 둔다
     ...(t.reply ? [{ kind: "reply" as const, at: t.reply.at ?? t.createdAt }] : []),
-    ...t.deliveries.map((delivery) => ({ kind: "delivery" as const, at: delivery.sentAt, delivery })),
+    ...t.deliveries.map((delivery) => ({ kind: "delivery" as const, at: sentAtOf(delivery), delivery })),
     ...(!t.open && t.checkedAt && !t.reply && t.deliveries.length === 0 ? [{ kind: "checked" as const, at: t.checkedAt }] : []),
   ];
   // sort 는 순서를 지키는 정렬이라 시각이 같으면 답장 → 전달 순서가 남는다

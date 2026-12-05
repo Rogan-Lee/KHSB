@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { GUIDE_LABEL } from "@/lib/guidance-request";
 import { MobileApiError, requireMobileParent } from "@/lib/mobile-auth";
 import { getParentTuitionSummary } from "@/lib/mobile-parent-tuition";
 import { parkingEnabled } from "@/lib/parking/wdc";
@@ -91,6 +92,8 @@ export async function getParentServicesSummary(authUserId: string, child: Parent
           type: "PARENT_REQUEST",
           createdById: authUserId,
           isChecked: false,
+          // 지도 요청은 문의와 따로 떨어진 화면이라 문의의 "확인 대기"에 세지 않는다
+          NOT: { content: { startsWith: `[${GUIDE_LABEL}]` } },
         },
       }),
     ]);
