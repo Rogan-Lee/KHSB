@@ -8,7 +8,7 @@ vi.mock("@/lib/prisma", () => ({
     familyChatRead: { findUnique: vi.fn(), upsert: vi.fn() },
     parentLink: { findUnique: vi.fn() },
     student: { findUnique: vi.fn() },
-    user: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn(), findFirst: vi.fn() },
   },
 }));
 vi.mock("@/lib/mobile-push", () => ({ sendMobilePush: vi.fn() }));
@@ -19,7 +19,13 @@ vi.mock("@/lib/inquiry-reply-ai", () => ({ draftInquiryReply: vi.fn(), getInquir
 
 import { prisma } from "@/lib/prisma";
 import { getBlockedKeys } from "@/lib/safety";
-import { autoReplyFamilyMessage, getFamilyThread, parentDisplayName, sendFamilyMessage } from "@/lib/family-chat";
+import {
+  autoReplyFamilyMessage,
+  getFamilyThread,
+  parentDisplayName,
+  postFamilySystemMessage,
+  sendFamilyMessage,
+} from "@/lib/family-chat";
 import { draftInquiryReply, getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 
 const chat = { id: "fc-1", studentId: "s-1", lastMessageAt: null, familyMessageAt: null, staffReadAt: null };
@@ -81,6 +87,68 @@ describe("getFamilyThread", () => {
     const thread = await getFamilyThread("s-1", { kind: "PARENT", id: "auth-1" });
 
     expect(thread.messages.map((m) => m.id)).toEqual(["b"]);
+  });
+
+  it("shows notices posted under the director's name as a staff bubble, old ones as a system line", async () => {
+    const at = new Date("2026-12-05T00:00:00Z");
+    const content = "[입실 안내]\n\n김학생 학생이 13:02에 입실했습니다.";
+    const base = { senderKind: "SYSTEM", senderId: null, content, attachments: [], createdAt: at };
+    vi.mocked(prisma.familyChatMessage.findMany).mockResolvedValue([
+      { ...base, id: "new", senderName: "김OO 원장" },
+      { ...base, id: "old", senderName: "자동 알림" },
+    ] as never);
+
+    const forParent = await getFamilyThread("s-1", { kind: "PARENT", id: "auth-1" });
+    // findMany 는 최신순 → 화면은 오래된 글부터
+    expect(forParent.messages.map((m) => [m.id, m.senderKind, m.senderName, m.mine])).toEqual([
+      ["old", "SYSTEM", "자동 알림", false],
+      ["new", "STAFF", "김OO 원장", false],
+    ]);
+
+    expect(forParent.messages.map((m) => m.card?.layout ?? null)).toEqual([null, "compact"]);
+
+    const forStaff = await getFamilyThread("s-1", { kind: "STAFF", id: "u-1" });
+    expect(forStaff.messages[1]).toMatchObject({ senderKind: "STAFF", senderName: "김OO 원장 · 자동" });
+  });
+});
+
+describe("postFamilySystemMessage", () => {
+  it("stores the notice as SYSTEM under the active director's name, without touching unread markers", async () => {
+    vi.mocked(prisma.user.findFirst).mockResolvedValue({ name: "김OO", role: "DIRECTOR" } as never);
+
+    await postFamilySystemMessage("s-1", "입실했습니다");
+
+    // 실제 학생 방 — 재직 중인 원장 가운데 데모 계정은 뺀다
+    const where = vi.mocked(prisma.user.findFirst).mock.calls[0][0]?.where;
+    expect(where).toMatchObject({ role: "DIRECTOR", status: "ACTIVE" });
+    expect(JSON.stringify(where)).toContain("review-demo-");
+    expect(where).toHaveProperty("NOT");
+    expect(prisma.familyChatMessage.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ senderKind: "SYSTEM", senderName: "김OO 원장" }) }),
+    );
+    const update = vi.mocked(prisma.familyChat.update).mock.calls[0][0];
+    expect(update.data).not.toHaveProperty("familyMessageAt");
+    expect(update.data).not.toHaveProperty("staffReadAt");
+  });
+
+  it("uses only a demo director in a demo student's room", async () => {
+    vi.mocked(prisma.user.findFirst).mockResolvedValue(null);
+
+    await postFamilySystemMessage("review-demo-student-1", "입실했습니다");
+
+    const where = vi.mocked(prisma.user.findFirst).mock.calls[0][0]?.where;
+    expect(where).toHaveProperty("OR");
+    expect(where).not.toHaveProperty("NOT");
+  });
+
+  it("falls back to the plain automatic notice when there is no director account", async () => {
+    vi.mocked(prisma.user.findFirst).mockResolvedValue(null);
+
+    await postFamilySystemMessage("s-1", "입실했습니다");
+
+    expect(prisma.familyChatMessage.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ senderName: "자동 알림" }) }),
+    );
   });
 });
 

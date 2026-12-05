@@ -31,6 +31,7 @@ import {
   space,
   toast,
 } from '@/design';
+import { NoticeCard } from '@/features/family-chat/notice-card';
 import { useSafetyMenu } from '@/features/safety/safety-menu';
 import { dayKey, dayLabel, formatClock } from '@/features/student-comm/format';
 import { BubbleAttachments, DaySeparator, MessageComposer } from '@/features/student-comm/message-parts';
@@ -148,7 +149,7 @@ export type FamilyChatThreadProps = {
 /**
  * 가족 톡방 — 학생 · 학부모 · 운영진이 함께 보는 단체방. 학부모·학생·직원 앱이 같이 쓴다(경로만 다름).
  *  · 최신 페이지 → 위로 스크롤하면 이전 글, 화면이 보이는 동안 10초마다 새 글만(after) 받아 붙인다
- *  · 내 글 오른쪽, 다른 사람 왼쪽 + 이름, 자동 알림(입퇴실·리포트)은 가운데 회색 줄
+ *  · 내 글 오른쪽, 다른 사람 왼쪽 + 이름, 자동 안내(입퇴실·상벌점·리포트·신청 처리)는 원장 이름의 카드
  *  · 다른 사람 글을 길게 누르면 복사·신고·차단 (자동 알림·내 글은 메뉴 없음)
  * 키보드 회피는 바깥 `Screen scroll={false}` 가 한다.
  */
@@ -484,7 +485,9 @@ function Bubble({ row, onLongPress }: { row: Extract<Row, { kind: 'msg' }>; onLo
       {sending ? '보내는 중' : formatClock(m.createdAt)}
     </Text>
   ) : null;
-  const text = m.content ? (
+  const text = m.card ? (
+    <NoticeCard card={m.card} first={first} />
+  ) : m.content ? (
     <View
       style={[
         s.bubble,
@@ -519,12 +522,13 @@ function Bubble({ row, onLongPress }: { row: Extract<Row, { kind: 'msg' }>; onLo
             {m.senderName}
           </Text>
         ) : null}
-        <View style={s.theirsLine}>
+        {/* 카드는 폭을 다 써야 글이 한 줄에 들어가서, 시각을 옆이 아니라 아래에 둔다 */}
+        <View style={m.card ? s.cardLine : s.theirsLine}>
           <Pressable
             onLongPress={onLongPress}
             delayLongPress={350}
-            accessibilityHint="길게 누르면 복사·신고 메뉴가 열려요"
-            style={s.colTheirs}>
+            accessibilityHint={m.card ? undefined : '길게 누르면 복사·신고 메뉴가 열려요'}
+            style={m.card ? s.colCard : s.colTheirs}>
             <BubbleAttachments attachments={m.attachments} mine={false} width={220} />
             {text}
           </Pressable>
@@ -589,6 +593,8 @@ const s = StyleSheet.create({
   colTheirsOuter: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: space.x1 },
   theirsLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.x1_5, width: '100%' },
   colTheirs: { maxWidth: '80%', flexShrink: 1, alignItems: 'flex-start', gap: space.x1 },
+  cardLine: { width: '100%', alignItems: 'flex-start', gap: space.x1 },
+  colCard: { width: '100%', alignItems: 'flex-start' },
   bubble: {
     borderRadius: radius.r5,
     paddingHorizontal: space.x3_5,

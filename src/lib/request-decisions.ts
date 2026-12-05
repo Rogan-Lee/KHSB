@@ -2,10 +2,14 @@
 // 웹 서버 액션(src/actions/{nap,network-requests,rewards,exam-application}.ts)과
 // 모바일 승인함 API(src/lib/mobile-staff-approvals.ts)가 같이 쓴다.
 // 호출 측이 직원 권한을 먼저 검증하고, revalidatePath 도 호출 측 책임.
+// 쪽잠·네트워크·모의고사 처리 결과는 여기서 가족 톡방에 남긴다 (웹·앱 어디서 처리해도 같게). 포인트 교환은 남기지 않는다.
 
 import type { ExamApplicationStatus, RedemptionStatus } from "@/generated/prisma/enums";
+import type { FamilyNotice } from "@/lib/family-notice";
 import { MobileApiError } from "@/lib/mobile-auth";
+import { queueFamilyChatNote } from "@/lib/mobile-push";
 import { applyNetworkPolicy, revokeNetworkPolicy } from "@/lib/network-adapter";
+import { NETWORK_KIND_LABELS } from "@/lib/network-requests";
 import { calcPointBalance } from "@/lib/points";
 import { prisma } from "@/lib/prisma";
 
@@ -22,6 +26,17 @@ function cleanNote(note: unknown, max: number): string | null {
   return trimmed ? trimmed.slice(0, max) : null;
 }
 
+/** 가족 톡방에 남길 처리 결과 — what 은 "쪽잠" · "네트워크 사용" 처럼 "신청" 을 뺀 이름 (family-notice.ts 의 DECIDED 와 맞춘다) */
+export function decisionNotice(
+  studentName: string,
+  what: string,
+  approve: boolean,
+  rows: FamilyNotice["rows"],
+): FamilyNotice {
+  const verb = approve ? "승인" : "거절";
+  return { title: `${what} ${verb}`, body: `${studentName} 학생의 ${what} 신청을 ${verb}했습니다.`, rows };
+}
+
 /** 쪽잠 승인/거절 — 결정자 이름 스냅샷 + 메모. */
 export async function decideNapRequest(
   id: string,
@@ -29,17 +44,25 @@ export async function decideNapRequest(
   decider: Decider,
   note?: string | null,
 ) {
-  return prisma.napRequest.update({
+  const reason = cleanNote(note, MAX_NAP_NOTE_LEN);
+  const nap = await prisma.napRequest.update({
     where: { id },
     data: {
       status: decision === "approve" ? "APPROVED" : "REJECTED",
-      note: cleanNote(note, MAX_NAP_NOTE_LEN),
+      note: reason,
       decidedById: decider.id,
       decidedByName: decider.name ?? null,
       decidedAt: new Date(),
     },
     select: { id: true, studentId: true, startTime: true, durationMin: true, status: true },
   });
+  queueFamilyChatNote(nap.studentId, (name) =>
+    decisionNotice(name, "쪽잠", decision === "approve", [
+      ["시간", `${nap.startTime}부터 ${nap.durationMin}분`],
+      ["사유", decision === "approve" ? null : reason],
+    ]),
+  );
+  return nap;
 }
 
 /** 네트워크 신청 승인/거절 — 승인 시 사용 통제에 일시 허용 등록, 거절 전환 시 회수. */
@@ -60,7 +83,7 @@ export async function decideNetworkRequest(
     appliedAt = null;
   }
 
-  return prisma.networkRequest.update({
+  const updated = await prisma.networkRequest.update({
     where: { id },
     data: {
       status: decision === "approve" ? "APPROVED" : "REJECTED",
@@ -71,6 +94,11 @@ export async function decideNetworkRequest(
     },
     select: { id: true, studentId: true, kind: true, target: true, status: true },
   });
+  const label = `${NETWORK_KIND_LABELS[updated.kind]}${updated.target ? ` · ${updated.target}` : ""}`;
+  queueFamilyChatNote(updated.studentId, (name) =>
+    decisionNotice(name, "네트워크 사용", decision === "approve", [["대상", label]]),
+  );
+  return updated;
 }
 
 /** 포인트 교환 처리 — 승인/거절(대기중만), 지급(승인됨만). 승인 시 잔액 재검증. */
@@ -147,7 +175,7 @@ export async function updateExamApplicationStatus(
   status: ExamApplicationStatus,
   deciderId: string,
 ) {
-  return prisma.examApplication.update({
+  const app = await prisma.examApplication.update({
     where: { id },
     data: {
       status,
@@ -162,4 +190,13 @@ export async function updateExamApplicationStatus(
       session: { select: { title: true } },
     },
   });
+  if (status === "CONFIRMED" || status === "CANCELLED") {
+    const verb = status === "CONFIRMED" ? "확정" : "반려";
+    queueFamilyChatNote(app.studentId, (name) => ({
+      title: `모의고사 ${verb}`,
+      body: `${name} 학생의 모의고사 신청을 ${verb}했습니다.`,
+      rows: [["시험", app.session.title]],
+    }));
+  }
+  return app;
 }
