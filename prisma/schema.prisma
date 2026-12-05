@@ -2498,10 +2498,15 @@ model PhoneVerification {
   @@index([phone, createdAt])
 }
 
-// ─── 방학 점심 도시락 ───
-// 관리자가 날짜별 메뉴/가격을 입력(LunchMenu)하고, 학부모가 매직링크 포털
-// (`/s/[token]/lunch`)에서 날짜를 골라 신청(LunchOrder + LunchOrderItem).
-// 하루 1메뉴 고정이라 날짜가 곧 메뉴. 입금은 계좌이체 수동확인.
+// ─── 도시락 (중식·석식) ───
+// 관리자가 날짜·식사별 메뉴/가격을 입력(LunchMenu)하고, 학부모가 매직링크 포털
+// (`/s/[token]/lunch`)에서 날짜와 식사를 골라 신청(LunchOrder + LunchOrderItem).
+// 하루에 중식 1메뉴 + 석식 1메뉴 — (날짜, 식사)가 곧 메뉴. 입금은 계좌이체 수동확인.
+enum LunchMeal {
+  LUNCH // 중식
+  DINNER // 석식
+}
+
 enum LunchPaidStatus {
   PENDING // 입금 확인 대기
   PAID // 입금 확인 완료
@@ -2509,7 +2514,8 @@ enum LunchPaidStatus {
 
 model LunchMenu {
   id          String   @id @default(cuid())
-  date        DateTime @unique @db.Date // 하루 1메뉴 — date 유니크
+  date        DateTime @db.Date
+  meal        LunchMeal @default(LUNCH) // 중식/석식 — 구분 도입 전 메뉴는 모두 중식
   name        String // 메뉴명 (예: "제육덮밥")
   price       Int // 원
   buffer      Int      @default(0) // 비상 여유분 (발주표에만 반영, 학생 주문과 무관)
@@ -2520,6 +2526,7 @@ model LunchMenu {
 
   items LunchOrderItem[]
 
+  @@unique([date, meal]) // 하루에 식사마다 1메뉴
   @@index([date])
 }
 
@@ -2552,7 +2559,7 @@ model LunchOrderItem {
   receivedAt DateTime?
   createdAt  DateTime   @default(now())
 
-  @@unique([orderId, menuId]) // 한 주문에서 같은 날 중복 방지
+  @@unique([orderId, menuId]) // 한 주문에서 같은 날·같은 식사 중복 방지
   @@index([menuId])
 }
 

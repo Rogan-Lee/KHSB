@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { loadLunchStateForStudent } from "@/lib/lunch-data";
+import { loadLunchStateForStudent, type LunchOrderState, type LunchStudentState } from "@/lib/lunch-data";
+import { withLegacyLunchName } from "@/lib/lunch-meal";
 import {
   claimLunchDepositForStudent,
   requestLunchChangeForStudent,
@@ -14,7 +15,8 @@ import { parseMobileBody, type ParentChildRef } from "@/lib/mobile-parent-servic
 const VIA_APP = " (학부모 앱)";
 
 const orderSchema = z.object({
-  menuIds: z.array(z.string().trim().min(1).max(64)).max(62, "한 번에 신청할 수 있는 날짜를 넘었어요"),
+  // 62일 × 2식(중식·석식)
+  menuIds: z.array(z.string().trim().min(1).max(64)).max(124, "한 번에 신청할 수 있는 날짜를 넘었어요"),
   memo: z.string().max(300, "요청사항은 300자까지 쓸 수 있어요").optional().nullable(),
 });
 
@@ -26,9 +28,23 @@ const changeSchema = z.object({
     .max(500, "변경 요청은 500자까지 쓸 수 있어요"),
 });
 
+/**
+ * 앱용 도시락 상태 (학부모·학생 공용) — 웹과 같은 상태에 메뉴·주문 줄마다 `menuName` 을 더한다.
+ * `meal`·`menuName` 이 새 필드. `name` 은 옛 앱 표시용이라 석식이면 "[석식] " 이 붙는다 (withLegacyLunchName).
+ */
+export function toMobileLunchState(state: LunchStudentState) {
+  const order = (o: LunchOrderState | null) => o && { ...o, items: o.items.map(withLegacyLunchName) };
+  return {
+    ...state,
+    menus: state.menus.map(withLegacyLunchName),
+    pending: order(state.pending),
+    confirmed: order(state.confirmed),
+  };
+}
+
 export async function getParentLunch(child: ParentChildRef) {
   const state = await loadLunchStateForStudent(child.id);
-  return { studentName: child.name, ...state };
+  return { studentName: child.name, ...toMobileLunchState(state) };
 }
 
 export async function saveParentLunchOrder(child: ParentChildRef, input: unknown) {

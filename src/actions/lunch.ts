@@ -11,13 +11,15 @@ import {
   requestLunchChangeForStudent,
   submitLunchOrderForStudent,
 } from "@/lib/lunch-order-core";
+import { isLunchMeal, type LunchMeal } from "@/lib/lunch-meal";
 
 // ─────────────────────────── 학부모 (매직링크 토큰 인증) ───────────────────────────
 // 핵심 로직은 src/lib/lunch-order-core.ts (학부모 앱과 공용). 여기서는 토큰 인증만.
 
 /**
  * 학생의 미결제 주문을 선택한 메뉴 목록으로 통째로 교체(신청/수정/취소).
- * - 이미 결제완료된 날짜는 중복 결제 방지를 위해 무시
+ * 메뉴 하나 = (날짜, 식사) 하나 — 같은 날 중식·석식을 따로 고른다.
+ * - 이미 결제완료된 메뉴는 중복 결제 방지를 위해 무시
  * - 선택이 비면 미결제 주문을 삭제(전체 취소)
  * - 가격은 주문 시점 스냅샷으로 저장(이후 메뉴 가격 변경에도 총액 불변)
  */
@@ -50,8 +52,10 @@ export async function requestLunchChange(token: string, message: string) {
 
 // ─────────────────────────── 관리자 (requireStaff) ───────────────────────────
 
+/** 메뉴 등록·수정 — (날짜, 식사) 단위. 같은 날 같은 식사면 덮어쓴다. meal 생략 시 중식 */
 export async function createLunchMenu(input: {
   date: string;
+  meal?: LunchMeal;
   name: string;
   price: number;
   buffer?: number;
@@ -66,12 +70,14 @@ export async function createLunchMenu(input: {
   const buffer = Math.round(input.buffer ?? 0);
   const date = new Date(input.date); // "YYYY-MM-DD" → UTC 자정
   if (Number.isNaN(date.getTime())) throw new Error("날짜가 올바르지 않습니다");
+  const meal = input.meal ?? "LUNCH";
+  if (!isLunchMeal(meal)) throw new Error("식사 구분이 올바르지 않습니다");
 
-  // 하루 1메뉴 — 같은 날짜면 덮어씀
+  // 하루에 식사마다 1메뉴 — 같은 날짜·같은 식사면 덮어씀
   await prisma.lunchMenu.upsert({
-    where: { date },
+    where: { date_meal: { date, meal } },
     update: { name, price: Math.round(input.price), buffer },
-    create: { date, name, price: Math.round(input.price), buffer, createdById: s!.user.id },
+    create: { date, meal, name, price: Math.round(input.price), buffer, createdById: s!.user.id },
   });
   revalidatePath("/lunch");
 }
@@ -167,7 +173,7 @@ export async function revertPayment(orderId: string) {
 }
 
 /**
- * 직원이 특정 주문의 신청 날짜(메뉴) 목록을 직접 편집.
+ * 직원이 특정 주문의 신청 메뉴(날짜·식사) 목록을 직접 편집.
  * - 마감/결제 여부와 무관하게 관리자 재량으로 교체 (학부모 대신 수정)
  * - 기존 항목은 가격 스냅샷 보존, 신규 항목은 현재 메뉴 가격으로 추가
  * - 선택이 비면 주문 전체 삭제(취소)

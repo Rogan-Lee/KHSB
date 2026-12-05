@@ -1,13 +1,14 @@
 import { validateMagicLink } from "@/lib/student-auth";
 import { prisma } from "@/lib/prisma";
 import { todayKST } from "@/lib/utils";
-import { isLunchLocked } from "@/lib/lunch-lock";
+import { isLunchItemFrozen } from "@/lib/lunch-lock";
+import { compareLunchSlot, type LunchMeal } from "@/lib/lunch-meal";
 
 function ymd(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-export type LunchOrderLine = { date: string; name: string; price: number };
+export type LunchOrderLine = { date: string; meal: LunchMeal; name: string; price: number };
 
 export type LunchOrderState = {
   total: number;
@@ -26,7 +27,8 @@ export type LunchChangeThread = {
 
 export type LunchFormProps = {
   token: string;
-  menus: { id: string; date: string; name: string; price: number; locked: boolean }[];
+  // 날짜 → 식사(중식 → 석식) 순. 하루에 식사마다 메뉴 하나
+  menus: { id: string; date: string; meal: LunchMeal; name: string; price: number; locked: boolean }[];
   pendingMenuIds: string[];
   pendingMemo: string;
   paidMenuIds: string[];
@@ -64,8 +66,9 @@ export async function loadLunchStateForStudent(studentId: string): Promise<Lunch
 
   const [menus, orders, changeRequests, setting] = await Promise.all([
     prisma.lunchMenu.findMany({
-      where: { date: { gte: today }, closed: false },
-      orderBy: { date: "asc" },
+      // 마감한 메뉴도 일단 불러온다 — 이미 신청한 줄이면 "마감"으로 보여 줘야 한다(아래에서 거름)
+      where: { date: { gte: today } },
+      orderBy: [{ date: "asc" }, { meal: "asc" }], // enum 선언 순서 = 중식 → 석식
     }),
     prisma.lunchOrder.findMany({
       where: { studentId },
@@ -88,8 +91,8 @@ export async function loadLunchStateForStudent(studentId: string): Promise<Lunch
 
   const toState = (o: (typeof orders)[number]): LunchOrderState => {
     const items = o.items
-      .map((i) => ({ date: ymd(i.menu.date), name: i.menu.name, price: i.price }))
-      .sort((a, b) => a.date.localeCompare(b.date));
+      .map((i) => ({ date: ymd(i.menu.date), meal: i.menu.meal, name: i.menu.name, price: i.price }))
+      .sort(compareLunchSlot);
     return {
       total: items.reduce((s, it) => s + it.price, 0),
       items,
@@ -97,14 +100,20 @@ export async function loadLunchStateForStudent(studentId: string): Promise<Lunch
     };
   };
 
+  // 운영진이 마감한 메뉴는 새로 고를 수 없게 숨기되, 이미 입금 대기 신청에 들어 있으면 "마감"(변경 불가)으로 보여 준다
+  const pendingIds = new Set(pendingOrder?.items.map((i) => i.menuId));
+
   return {
-    menus: menus.map((m) => ({
-      id: m.id,
-      date: ymd(m.date),
-      name: m.name,
-      price: m.price,
-      locked: isLunchLocked(m.date, now),
-    })),
+    menus: menus
+      .filter((m) => !m.closed || pendingIds.has(m.id))
+      .map((m) => ({
+        id: m.id,
+        date: ymd(m.date),
+        meal: m.meal,
+        name: m.name,
+        price: m.price,
+        locked: isLunchItemFrozen(m, now),
+      })),
     pendingMenuIds: pendingOrder ? pendingOrder.items.map((i) => i.menuId) : [],
     pendingMemo: pendingOrder?.memo ?? "",
     paidMenuIds: [...paidMenuIds],
