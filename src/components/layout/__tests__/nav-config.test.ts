@@ -48,6 +48,12 @@ describe("nav-config", () => {
     for (const h of ["/online/sessions", "/mentors", "/payroll"]) expect(staff).not.toContain(h);
   });
 
+  it("문의 자동 답변 설정은 원장급에게만 보인다", () => {
+    expect(hrefs("DIRECTOR")).toContain("/inquiry-reply");
+    for (const role of ["MENTOR", "CONSULTANT"]) expect(hrefs(role)).not.toContain("/inquiry-reply");
+    expect(locateNav("/inquiry-reply").group?.label).toBe("소통");
+  });
+
   it("팔레트는 탭 화면까지 펼친다", () => {
     const all = visibleGroups("DIRECTOR").flatMap((g) => g.items.map((i) => i.href));
     expect(all).toEqual(expect.arrayContaining(["/questions", "/vocab-test", "/admin/auth", "/payroll/me", "/requests"]));

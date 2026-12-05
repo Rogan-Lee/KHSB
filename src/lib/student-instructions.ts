@@ -12,6 +12,7 @@ import { groqChat } from "@/lib/groq";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { notifyAssignedStaffOfParentRequest, sendMobilePush } from "@/lib/mobile-push";
 import { parseMobileBody } from "@/lib/mobile-parent-services";
+import { autoReplyParentInquiry, parentWrittenKeys } from "@/lib/parent-inquiry-reply";
 import { prisma } from "@/lib/prisma";
 import { INSTRUCTION_MAX_LEN, mentionsParent } from "@/lib/student-instruction-rules";
 
@@ -110,7 +111,11 @@ export async function getInstructionInbox() {
         id: true,
         content: true,
         createdAt: true,
+        createdById: true,
         createdByName: true,
+        reply: true,
+        repliedAt: true,
+        repliedByName: true,
         student: { select: { id: true, name: true, grade: true } },
         instructions: {
           where: { sentAt: null },
@@ -127,6 +132,7 @@ export async function getInstructionInbox() {
       select: staffSelect,
     }),
   ]);
+  const fromParent = await parentWrittenKeys(requests.map((r) => ({ createdById: r.createdById, studentId: r.student.id })));
   return {
     pending: requests.map((r) => ({
       id: r.id,
@@ -135,6 +141,10 @@ export async function getInstructionInbox() {
       createdByName: r.createdByName,
       student: r.student,
       draft: r.instructions[0] ?? null,
+      /** 학부모가 앱으로 보낸 문의만 답장할 수 있다 (운영진이 대신 적은 요청은 갈 곳이 없다) */
+      canReply: fromParent.has(`${r.createdById}:${r.student.id}`),
+      /** 이미 나간 답장 — byName 이 "AI 안내" 면 자동 답장 */
+      reply: r.reply ? { content: r.reply, at: r.repliedAt?.toISOString() ?? null, byName: r.repliedByName ?? "운영진" } : null,
     })),
     sent: sent.map(toStaffView),
   };
@@ -420,7 +430,11 @@ export async function afterParentRequestCreated(requestId: string) {
       select: { type: true, studentId: true, content: true, student: { select: { name: true } } },
     });
     if (request?.type !== "PARENT_REQUEST") return;
-    const draft = await draftInstructionFromRequest(requestId).catch(() => null);
+    // 단순 문의면 AI 가 먼저 답해 둔다 — 확인 처리는 안 하므로 운영진 알림·받은함은 그대로다
+    const [draft] = await Promise.all([
+      draftInstructionFromRequest(requestId).catch(() => null),
+      autoReplyParentInquiry(requestId),
+    ]);
     await notifyAssignedStaffOfParentRequest({
       studentId: request.studentId,
       studentName: request.student.name,

@@ -1,6 +1,6 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 
-import { getFamilyMembers, getFamilyThread, sendFamilyMessage } from "@/lib/family-chat";
+import { autoReplyFamilyMessage, getFamilyMembers, getFamilyThread, sendFamilyMessage } from "@/lib/family-chat";
 import { mobileApiErrorResponse, mobileJson, requireMobileStudent } from "@/lib/mobile-auth";
 
 /**
@@ -32,9 +32,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const [student, body] = await Promise.all([requireMobileStudent(request), request.json()]);
-    return mobileJson(
-      await sendFamilyMessage(student.id, { kind: "STUDENT", id: student.id }, body ?? {}),
-    );
+    const sent = await sendFamilyMessage(student.id, { kind: "STUDENT", id: student.id }, body ?? {});
+    after(() => autoReplyFamilyMessage(student.id, sent.id));
+    return mobileJson(sent);
   } catch (error) {
     return mobileApiErrorResponse(error);
   }
