@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import type { BellDeviceStatus, BellDeviceView } from "@/lib/bell-device";
 import { BELL_INSTALLER_FILENAME, bellInstallCommand, bellInstallerCmd } from "@/lib/bell-installer";
 
+import { SoundRow } from "./sound-select";
+
 // 시설의 PC 한 대(조교들이 쓰는 PC 등)에 깐 종소리 프로그램의 설정과 상태.
 // 설정은 서버에 저장되고 PC 가 1분 안에 받아 간다. 상태는 PC 가 알려 온 것이다.
 
@@ -281,6 +283,8 @@ export function DeviceBell({
             inputProps={{ "aria-label": "PC 교시 끝 종" }}
           />
         </Row>
+        <SoundRow kind="start" value={settings.startSound} volume={volume} disabled={pending} onChange={(id) => save({ startSound: id })} />
+        <SoundRow kind="end" value={settings.endSound} volume={volume} disabled={pending} onChange={(id) => save({ endSound: id })} />
         <Row title="음량" description="스피커와 PC 의 음량도 같이 맞춰 주세요.">
           <input
             type="range"
@@ -317,7 +321,7 @@ export function DeviceBell({
               ? "PC 가 받아 가는 중이에요. 1~2분 걸려요."
               : status?.lastTest
                 ? `${clock(status.lastTest.at)} ${status.lastTest.ok ? "울렸어요" : `실패: ${status.lastTest.error ?? "알 수 없는 오류"}`}`
-                : "PC 의 스피커로 시작종을 한 번 울려요. 꺼져 있어도 소리 확인은 할 수 있어요."
+                : "PC 의 스피커로 고른 시작종을 한 번 울려요. 꺼져 있어도 소리 확인은 할 수 있어요."
           }
         >
           <Button variant="secondary" disabled={pending} onClick={test}>

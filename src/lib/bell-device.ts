@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
+import { BELL_SOUNDS_VERSION, DEFAULT_BELL_SOUND, isBellSoundId, renderBell, wavBytes, type BellKind } from "@/lib/bell-sounds";
 import { bellsFor, type Bell } from "@/lib/class-periods";
 import { prisma } from "@/lib/prisma";
 
@@ -27,6 +28,9 @@ export type BellDeviceSettings = {
   /** 0~100 */
   volume: number;
   keepAwake: boolean;
+  /** 시작종·끝종 음원 (src/lib/bell-sounds.ts 의 id) */
+  startSound: string;
+  endSound: string;
   /** "시험으로 울려 보기"를 누른 시각(ms). 장비는 처음 보는 값이면 한 번 울린다 */
   testNonce: number | null;
 };
@@ -38,6 +42,8 @@ export const BELL_DEVICE_DEFAULTS: BellDeviceSettings = {
   end: true,
   volume: 80,
   keepAwake: true,
+  startSound: DEFAULT_BELL_SOUND,
+  endSound: DEFAULT_BELL_SOUND,
   testNonce: null,
 };
 
@@ -58,6 +64,8 @@ export function parseBellDeviceSettings(raw: string | null | undefined): BellDev
     end: typeof v.end === "boolean" ? v.end : d.end,
     volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : d.volume,
     keepAwake: typeof v.keepAwake === "boolean" ? v.keepAwake : d.keepAwake,
+    startSound: isBellSoundId(v.startSound) ? v.startSound : d.startSound,
+    endSound: isBellSoundId(v.endSound) ? v.endSound : d.endSound,
     testNonce: typeof v.testNonce === "number" && Number.isFinite(v.testNonce) ? v.testNonce : null,
   };
 }
@@ -71,6 +79,8 @@ export type BellDevicePayload = {
   keepAwake: boolean;
   humLevel: number;
   testNonce: number | null;
+  /** 음원·음량이 바뀌면 달라진다 — PC 는 이 값이 바뀌면 WAV 를 다시 받아 간다 */
+  soundVersion: string;
   /** "YYYY-MM-DD"(KST) → 그날 울릴 종 */
   days: Record<string, Bell[]>;
 };
@@ -95,6 +105,17 @@ export function bellTokenMatches(settings: BellDeviceSettings, authorization: st
   return timingSafeEqual(Buffer.from(hashToken(m[1]), "hex"), Buffer.from(settings.tokenHash, "hex"));
 }
 
+/** PC 가 받아 두는 WAV 의 버전 — 음원·음량·절전 방지 세기·합성 코드가 바뀌면 달라진다 */
+export function bellSoundVersion(settings: BellDeviceSettings): string {
+  return [BELL_SOUNDS_VERSION, settings.startSound, settings.endSound, settings.volume, HUM_LEVEL].join("|");
+}
+
+/** PC 가 받아 가는 종소리 WAV — 고른 음원에 음량을 반영하고 앞에 들리지 않는 낮은 소리를 붙인다 */
+export function bellWavFor(settings: BellDeviceSettings, kind: BellKind): Uint8Array {
+  const id = kind === "start" ? settings.startSound : settings.endSound;
+  return wavBytes(renderBell(id, kind, settings.volume / 100, HUM_LEVEL));
+}
+
 /**
  * PC 에 내려 줄 종 설정. PC 가 이미 같은 버전(have)을 갖고 있으면 null.
  * 버전은 설정과 첫 날짜로 만든다 → 설정을 바꾸거나 날이 바뀌면 다시 내려간다.
@@ -109,6 +130,7 @@ export function bellPayloadFor(settings: BellDeviceSettings, now: Date, have: st
     keepAwake: settings.keepAwake,
     humLevel: HUM_LEVEL,
     testNonce: settings.testNonce,
+    soundVersion: bellSoundVersion(settings),
   };
   const version = createHash("sha256").update(JSON.stringify([body, first])).digest("hex").slice(0, 16);
   if (version === have) return null;

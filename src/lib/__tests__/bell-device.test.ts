@@ -5,6 +5,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import {
   bellPayloadFor,
   bellTokenMatches,
+  bellWavFor,
   cleanBellStatus,
   newBellToken,
   parseBellDeviceSettings,
@@ -35,6 +36,22 @@ describe("PC 에 내려 주는 종 설정", () => {
     expect(bellPayloadFor(settings({ testNonce: 123 }), now, p.version)).toMatchObject({ testNonce: 123 });
     expect(bellPayloadFor(settings({ enabled: false }), now, p.version)).toMatchObject({ enabled: false });
     expect(bellPayloadFor(settings(), new Date("2026-12-07T15:00:00Z"), p.version)).not.toBeNull(); // KST 자정
+  });
+
+  it("음원이나 음량을 바꾸면 soundVersion 이 달라져 PC 가 WAV 를 다시 받는다", () => {
+    const base = bellPayloadFor(settings(), now, null)!;
+    expect(bellPayloadFor(settings({ startSound: "harp" }), now, null)!.soundVersion).not.toBe(base.soundVersion);
+    expect(bellPayloadFor(settings({ volume: 40 }), now, null)!.soundVersion).not.toBe(base.soundVersion);
+    expect(bellPayloadFor(settings({ enabled: false }), now, null)!.soundVersion).toBe(base.soundVersion);
+    expect(parseBellDeviceSettings(JSON.stringify({ startSound: "없는 음원" }))).toMatchObject({ startSound: "school", endSound: "school" });
+  });
+
+  it("PC 가 받아 가는 WAV 는 고른 음원으로 만든다", () => {
+    const a = bellWavFor(settings({ startSound: "harp", endSound: "bowl" }), "start");
+    const b = bellWavFor(settings({ startSound: "school", endSound: "bowl" }), "start");
+    expect(String.fromCharCode(...a.slice(0, 4))).toBe("RIFF");
+    expect(a.length).not.toBe(b.length);
+    expect(bellWavFor(settings({ endSound: "bowl" }), "end").length).toBeGreaterThan(100_000);
   });
 
   it("깨진 설정은 기본값으로 읽는다", () => {

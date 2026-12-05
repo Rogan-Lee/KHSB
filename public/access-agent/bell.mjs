@@ -6,7 +6,8 @@
 // 받아 둔 설정(앞으로 여드레치 종 시각)은 파일에 남겨 두므로 인터넷이 끊겨도 며칠은 혼자 울린다.
 // 울린 종·시험 재생 결과·오류·연결된 소리 장치는 서버에 알려 대시보드에서 보이게 한다.
 //
-// 소리는 음원 파일 없이 직접 만든 WAV 다(학교 종 가락, 시작종·끝종이 다르다). 운영체제의 기본 출력 장치로 나간다.
+// 종소리는 대시보드에서 고른 음원을 서버가 WAV 로 만들어 주고, 이 프로그램이 받아 둔다(음원·음량을 바꿨을 때만 다시 받는다).
+// 아직 받지 못했을 때를 위해 기본 가락(학교 종)은 여기서도 직접 만들 수 있다. 소리는 운영체제의 기본 출력 장치로 나간다.
 //   윈도우  powershell 의 System.Media.SoundPlayer
 //   macOS   afplay            리눅스  aplay
 //   SRM_BELL_PLAYER='명령 {file}' 을 주면 그 명령으로 재생한다 (다른 재생기·점검용)
@@ -348,7 +349,31 @@ async function srm(method, body) {
   return res.json();
 }
 
-const soundFiles = () => ({ start: join(DIR, "start.wav"), end: join(DIR, "end.wav"), hum: join(DIR, "hum.wav") });
+const soundFiles = () => ({
+  // 서버에서 받은 음원 (대시보드에서 고른 것)
+  start: join(DIR, "start.wav"),
+  end: join(DIR, "end.wav"),
+  // 받지 못했을 때 쓰는 기본 가락 (여기서 만든다)
+  fallbackStart: join(DIR, "fallback-start.wav"),
+  fallbackEnd: join(DIR, "fallback-end.wav"),
+  hum: join(DIR, "hum.wav"),
+  // 받아 둔 음원의 버전
+  marker: join(DIR, "sound.json"),
+});
+
+/** 서버에서 종소리 WAV 하나를 받아 파일로 둔다 */
+async function downloadSound(kind, file) {
+  const res = await fetch(`${SRM_URL}/api/access-agent/bell/sound?kind=${kind}`, {
+    headers: { Authorization: `Bearer ${SRM_BELL_TOKEN}` },
+    signal: AbortSignal.timeout(HTTP_TIMEOUT_MS * 2),
+  });
+  if (!res.ok) throw new Error(`음원을 받지 못했습니다(${res.status})`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length < 1000 || bytes.toString("ascii", 0, 4) !== "RIFF") throw new Error("받은 음원이 올바르지 않습니다");
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, bytes);
+  renameSync(tmp, file);
+}
 
 /** 계속 도는 본체 */
 async function serve() {
@@ -384,6 +409,8 @@ async function serve() {
   // PC 가 꺼져 있는 동안 눌러 둔 "울려 보기"가 켜지자마자 울리지 않게, 받아 둔 요청은 처리한 것으로 본다
   let seenTest = config?.testNonce ?? status.lastTest?.nonce ?? null;
   let soundKey = "";
+  // 서버에서 받아 둔 음원의 버전 — 설정의 soundVersion 과 같을 때만 그 음원을 쓴다
+  let downloadedVersion = readJson(files.marker)?.version ?? null;
   let helper = null; // 윈도우: 잠들지 않게 + 절전 방지 소리 / 그 밖: 절전 방지 소리
   let helperKey = "";
   let busy = false; // 재생 중
@@ -440,6 +467,18 @@ async function serve() {
       } else if (config) {
         config = { ...config, ...clock };
       }
+      // 음원이나 음량이 바뀌었으면 WAV 를 다시 받는다. 실패하면 다음 확인 때 다시 시도하고, 그동안은 기본 가락으로 울린다
+      if (config?.soundVersion && config.soundVersion !== downloadedVersion) {
+        try {
+          await downloadSound("start", files.start);
+          await downloadSound("end", files.end);
+          downloadedVersion = config.soundVersion;
+          writeJson(files.marker, { version: downloadedVersion });
+          log("음원 받음");
+        } catch (e) {
+          log("음원 받기 실패:", e.message);
+        }
+      }
       const key = createHash("sha256").update(JSON.stringify({ ...status, aliveAt: null })).digest("hex");
       if (key !== reportedKey || Date.now() - lastReport > REPORT_MS) {
         await srm("POST", status);
@@ -462,7 +501,11 @@ async function serve() {
     }
   })();
 
-  const play = (kind) => run(playCommand(process.platform, files[kind]), 20_000);
+  const play = (kind) => {
+    const fresh = config?.soundVersion && config.soundVersion === downloadedVersion && existsSync(files[kind]);
+    const file = fresh ? files[kind] : kind === "start" ? files.fallbackStart : files.fallbackEnd;
+    return run(playCommand(process.platform, file), 20_000);
+  };
   let lastAlive = 0;
   let lastOutputs = 0;
 
@@ -477,8 +520,8 @@ async function serve() {
       const key = `${volume}|${humLevel}`;
       if (key !== soundKey) {
         try {
-          writeFileSync(files.start, chimeWav("start", volume, humLevel));
-          writeFileSync(files.end, chimeWav("end", volume, humLevel));
+          writeFileSync(files.fallbackStart, chimeWav("start", volume, humLevel));
+          writeFileSync(files.fallbackEnd, chimeWav("end", volume, humLevel));
           writeFileSync(files.hum, humWav(humLevel));
           soundKey = key;
         } catch (e) {
@@ -570,9 +613,14 @@ async function main() {
 
   // 시작종을 한 번 울려 스피커를 확인한다 (--check, --test)
   const config = readJson(CONFIG_FILE);
+  const files = soundFiles();
   const volume = Math.max(0, Math.min(1, Number(config?.volume ?? 80) / 100));
-  const checkFile = join(DIR, "check.wav");
-  writeFileSync(checkFile, chimeWav("start", volume));
+  let checkFile = files.start;
+  // 고른 음원을 아직 받지 못했으면 기본 가락으로 확인한다
+  if (!config?.soundVersion || readJson(files.marker)?.version !== config.soundVersion || !existsSync(files.start)) {
+    checkFile = join(DIR, "check.wav");
+    writeFileSync(checkFile, chimeWav("start", volume));
+  }
   const error = await run(playCommand(process.platform, checkFile), 20_000);
   console.log(error ? `소리를 내지 못했어요: ${error}` : "방금 시작종을 한 번 울렸어요. 스피커에서 들렸으면 준비가 끝난 거예요.");
   if (mode === "--check") {
