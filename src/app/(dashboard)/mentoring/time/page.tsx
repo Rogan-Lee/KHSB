@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canViewMentoringTime } from "@/lib/roles";
+import { isMentoringDue } from "@/lib/mentoring-view";
 import { PageHeader } from "@/components/backoffice/ui";
 import { DateRangeToolbar } from "@/components/ui/date-range-toolbar";
 import { MentoringTimeDashboard } from "@/components/mentoring/mentoring-time-dashboard";
@@ -44,6 +45,7 @@ export default async function MentoringTimePage({
     select: {
       id: true,
       scheduledAt: true,
+      scheduledTimeStart: true,
       actualDate: true,
       actualStartTime: true,
       actualEndTime: true,
@@ -63,6 +65,8 @@ export default async function MentoringTimePage({
     start: m.actualStartTime,
     end: m.actualEndTime,
     status: m.status,
+    // 아직 하지 않은 예정 건 — "시간 미기록"으로 세지 않는다
+    upcoming: m.status !== "COMPLETED" && !isMentoringDue(m, now),
   }));
 
   return (

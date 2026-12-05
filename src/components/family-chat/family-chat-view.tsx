@@ -5,9 +5,10 @@ import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { MessagesSquare } from "lucide-react";
-import { getFamilyChat, sendFamilyChatMessage } from "@/actions/family-chat";
+import { draftFamilyChatReply, getFamilyChat, sendFamilyChatMessage } from "@/actions/family-chat";
 import type { FamilyChatMessageView } from "@/lib/family-chat";
 import { EmptyState } from "@/components/backoffice/ui";
+import { NoticeCard } from "@/components/family-chat/notice-card";
 import { ChatBubble } from "@/components/online/chat/chat-bubble";
 import { ChatComposer } from "@/components/online/chat/chat-composer";
 import { dayKey, dayLabel, pollSince } from "@/components/online/chat/chat-view";
@@ -20,11 +21,14 @@ export function FamilyChatView({
   chatId,
   initialMessages,
   initialHasMore,
+  aiEnabled = false,
 }: {
   studentId: string;
   chatId: string;
   initialMessages: FamilyChatMessageView[];
   initialHasMore: boolean;
+  /** 문의 자동 답변(AI)을 켰을 때만 초안 버튼을 보인다 */
+  aiEnabled?: boolean;
 }) {
   const router = useRouter();
   const [messages, setMessages] = useState(initialMessages);
@@ -161,6 +165,7 @@ export function FamilyChatView({
         chatId={chatId}
         onSend={handleSend}
         uploadFields={{ context: "family-chat", studentId }}
+        onDraft={aiEnabled ? () => draftFamilyChatReply({ studentId }) : undefined}
       />
     </div>
   );
@@ -198,6 +203,7 @@ function MessageStack({ items }: { items: FamilyChatMessageView[] }) {
               showAvatar={!sameAsPrev}
               showTime={!sameAsNext}
               authorLabel={m.senderName}
+              card={m.card ? <NoticeCard card={m.card} /> : undefined}
             />
           </div>
         );

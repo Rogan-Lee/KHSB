@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   BarChart3,
+  BellRing,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -17,6 +18,7 @@ import {
   MessageCircle,
   MessageCircleHeart,
   MessageSquare,
+  MessageSquareReply,
   NotebookText,
   Podcast,
   Receipt,
@@ -26,6 +28,7 @@ import {
   ShieldBan,
   Smartphone,
   Star,
+  Target,
   TrendingUp,
   UserCog,
   UserPlus,
@@ -136,6 +139,8 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/family-chat", label: "가족 톡방", icon: MessageCircleHeart },
+      // 시설 안내·AI 답변 설정 — 원장급만 (페이지 가드·저장 액션과 같음)
+      { href: "/inquiry-reply", label: "문의 자동 답변", icon: MessageSquareReply, show: isFullAccess },
       { href: "/messages", label: "카카오 발송", icon: MessageCircle, feature: "kakao-messages" },
     ],
   },
@@ -166,6 +171,17 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/consultations", label: "면담 관리", icon: FileText, feature: "consultations" },
+      {
+        href: "/admission",
+        label: "입시 진단",
+        icon: Target,
+        // 입시 자료·진단서는 원장급만 (src/actions/admission.ts 의 staff() 와 같음)
+        show: isFullAccess,
+        tabs: [
+          { href: "/admission", label: "진단서" },
+          { href: "/admission/materials", label: "입시 자료" },
+        ],
+      },
       {
         href: "/assignments",
         label: "과제",
@@ -210,6 +226,8 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Building2,
     items: [
       { href: "/patrol", label: "순찰 관리", icon: ScanLine, show: isStaff },
+      // 교시 시작·끝 종 — 스피커에 연결한 기기에서 켜 두는 화면
+      { href: "/bell", label: "교시 종소리", icon: BellRing, show: isStaff },
       // 시설 와이파이 앱·사이트 차단 — 자습실 운영진 전체 (규칙 변경은 화면 안에서 원장급만)
       { href: "/access-control", label: "사용 통제", icon: ShieldBan, show: isStaff },
       { href: "/lunch", label: "도시락", icon: Utensils, show: isStaff },

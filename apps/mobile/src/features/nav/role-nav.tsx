@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
+  ClipboardCheck,
   Coins,
   GraduationCap,
   ListChecks,
@@ -164,11 +165,13 @@ export function ParentShell({ children }: { children: ReactNode }) {
   };
   const shortcuts: SideNavItem[] = [
     { key: 'attendance', label: '출결', icon: CalendarCheck, href: '/(parent)/attendance' as Href },
+    { key: 'planner', label: '공부 계획', icon: ListChecks, href: '/(parent)/planner' as Href },
     { key: 'tuition', label: '수강료', icon: Receipt, href: '/(parent)/tuition' as Href, badge: badges.tuition ?? 0 },
     { key: 'lunch', label: '도시락', icon: Utensils, href: '/(parent)/lunch' as Href },
     { key: 'schedule', label: '등원 스케줄', icon: CalendarClock, href: '/(parent)/schedule' as Href },
     { key: 'requests', label: '쪽잠·네트워크 신청', icon: Moon, href: '/(parent)/requests' as Href },
     { key: 'exams', label: '모의고사 신청', icon: GraduationCap, href: '/(parent)/exams' as Href },
+    { key: 'guidance', label: '지도 요청', icon: ClipboardCheck, href: '/(parent)/guidance' as Href },
     { key: 'inquiries', label: '원장님께 문의', icon: MessageSquareText, href: '/(parent)/inquiries' as Href },
     { key: 'notices', label: '공지사항', icon: Megaphone, href: '/(parent)/notices' as Href },
   ];

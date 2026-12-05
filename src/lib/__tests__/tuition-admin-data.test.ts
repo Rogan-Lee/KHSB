@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    parentLink: { findMany: vi.fn() },
     student: { findMany: vi.fn() },
-    tuitionEvent: { findMany: vi.fn() },
+    tuitionEvent: { findMany: vi.fn(), groupBy: vi.fn() },
     tuitionInvoice: { aggregate: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn() },
     tuitionPayment: { findMany: vi.fn() },
     tuitionRefund: { findMany: vi.fn() },
@@ -889,6 +890,38 @@ describe("결제사 정보", () => {
     vi.mocked(getTuitionProviderInfo).mockReturnValue(PAYSSAM);
     const data = await getTuitionAdminData({ ym: "2026-10", fullAccess: false, today: TODAY, now: NOW });
     expect(data.provider).toEqual(PAYSSAM);
+  });
+
+  it("알림톡을 보낼 수 있는 결제사면 원장급에게 납부 전 청구서의 발송 판단 정보를 내려 준다", async () => {
+    vi.mocked(getTuitionProviderInfo).mockReturnValue(PAYSSAM);
+    const student = (id: string, parentPhone: string | null) => ({ id, name: id, grade: "고2", seat: null, status: "ACTIVE", parentPhone });
+    vi.mocked(prisma.tuitionInvoice.findMany).mockResolvedValue([
+      invoiceRecord({ id: "inv-app", student: student("s-app", "010-1234-5678") }),
+      invoiceRecord({ id: "inv-sent", student: student("s-sent", "01012345678") }),
+      invoiceRecord({ id: "inv-nophone", student: student("s-nophone", null) }),
+      invoiceRecord({ id: "inv-paid", status: "PAID", student: student("s-paid", "01012345678") }),
+    ] as never);
+    vi.mocked(prisma.parentLink.findMany).mockResolvedValue([{ studentId: "s-app" }] as never);
+    const sentAt = at("2026-10-02T01:00:00.000Z");
+    vi.mocked(prisma.tuitionEvent.groupBy).mockResolvedValue([{ invoiceId: "inv-sent", _max: { createdAt: sentAt } }] as never);
+
+    const data = await getTuitionAdminData({ ym: "2026-10", fullAccess: true, today: TODAY, now: NOW });
+    const talk = Object.fromEntries(data.invoices.map((row) => [row.id, row.talk]));
+    expect(talk).toEqual({
+      "inv-app": { appReach: true, sentAt: null, phoneOk: true },
+      "inv-sent": { appReach: false, sentAt: sentAt.toISOString(), phoneOk: true },
+      "inv-nophone": { appReach: false, sentAt: null, phoneOk: false },
+      "inv-paid": null,
+    });
+    // 납부 전 청구서만 조회하고, 학부모 번호는 화면으로 내려가지 않는다
+    expect(vi.mocked(prisma.parentLink.findMany).mock.calls[0][0]?.where?.studentId).toEqual({ in: ["s-app", "s-sent", "s-nophone"] });
+    expect(JSON.stringify(data.invoices)).not.toContain("1234");
+
+    // 직원에게는 조회하지 않는다
+    vi.mocked(prisma.parentLink.findMany).mockClear();
+    const staff = await getTuitionAdminData({ ym: "2026-10", fullAccess: false, today: TODAY, now: NOW });
+    expect(staff.invoices.every((row) => row.talk === null)).toBe(true);
+    expect(prisma.parentLink.findMany).not.toHaveBeenCalled();
   });
 
   it("전액 취소만 되는 결제사의 온라인 결제는 fullCancelOnly — 현장 결제는 해당 없음", async () => {

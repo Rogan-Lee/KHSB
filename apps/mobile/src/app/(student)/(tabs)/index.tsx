@@ -62,6 +62,7 @@ import {
   type StudentHomeResponse,
 } from '@/lib/api/student-home';
 import { GIFT_EXCHANGE } from '@/features/student-life/points-sections';
+import { PeriodCard } from '@/features/student-home/period-card';
 import { FocusCard } from '@/features/student-focus/focus-card';
 import { TimerHomeCard } from '@/features/student-planner/timer';
 import { PLANNER_ROUTE, TodayPlanCard } from '@/features/student-planner/today-card';
@@ -465,6 +466,7 @@ function HomeContent({
     // 포인트는 숫자 타일로 올라가고, 바로가기는 사이드바에 있어 가로에서는 뺀다(세로 레일엔 바로가기가 없음)
     // 넓은 칸 맨 위는 선생님 지시 → 집중 모드 바로 시작 (집중 모드는 iOS 18+ 에서만 그려진다)
     let left = [
+      data.schedule ? <PeriodCard key="period" schedule={data.schedule} /> : null,
       instructionsCard,
       FOCUS_SUPPORTED ? <FocusCard key="focus" /> : null,
       <TimerHomeCard key="timer" />,
@@ -498,6 +500,7 @@ function HomeContent({
   return (
     <Stack>
       {greetingBlock}
+      <PeriodCard schedule={data.schedule} />
       {instructionsCard}
       <FocusCard />
       <TimerHomeCard />

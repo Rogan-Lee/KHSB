@@ -1,4 +1,5 @@
 import type { PerformanceTaskStatus } from "@/generated/prisma/enums";
+import { periodsFor, type ClassPeriod } from "@/lib/class-periods";
 import { getStudentBadges, type StudentBadges } from "@/lib/mobile-badges";
 import {
   SURVEY_SECTIONS,
@@ -64,6 +65,8 @@ export type MobileStudentHome = {
   seasonal: { lunchOpen: boolean; examOpenCount: number };
   contentCount: number;
   badges: StudentBadges;
+  /** 오늘(KST) 교시표 — 앱 홈이 지금 교시·쉬는 시간까지 남은 시간을 직접 계산한다 */
+  schedule: { date: string; periods: ClassPeriod[] };
 };
 
 /** 오늘 KST 00:00 의 UTC 시각 */
@@ -76,6 +79,7 @@ function kstDayStart(now = new Date()): Date {
 export async function getMobileStudentHome(student: HomeStudent): Promise<MobileStudentHome> {
   const isOnline = student.isOnlineManaged;
   const today = todayKST();
+  const todayStr = today.toISOString().slice(0, 10);
   const now = new Date();
 
   const [
@@ -209,5 +213,6 @@ export async function getMobileStudentHome(student: HomeStudent): Promise<Mobile
     seasonal: { lunchOpen: lunchMenuCount > 0, examOpenCount },
     contentCount,
     badges,
+    schedule: { date: todayStr, periods: periodsFor(todayStr) },
   };
 }

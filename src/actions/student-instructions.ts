@@ -5,14 +5,18 @@ import { after } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { MobileApiError } from "@/lib/mobile-auth";
+import { draftParentInquiryReply, replyToParentInquiry } from "@/lib/parent-inquiry-reply";
 import { isAnyStaff } from "@/lib/roles";
 import {
   ackInstruction,
+  createPastedRequest,
   discardInstructionDraft,
   draftInstructionFromRequest,
   getInstructionInbox,
   getStudentInstructionsForStaff,
   listInstructionsForStudent,
+  recordInstructionResult,
+  recordParentReply,
   sendInstruction,
   sendInstructionPushes,
 } from "@/lib/student-instructions";
@@ -88,6 +92,66 @@ export async function regenerateInstructionDraftAction(requestId: string) {
     }
     revalidatePath("/instructions");
     return draft;
+  });
+}
+
+/** 카카오톡·문자·전화로 받은 지도 요청 붙여 넣어 등록 — 처리할 요청에 AI 초안과 함께 올라간다 */
+export async function createPastedRequestAction(input: {
+  studentId: string;
+  content: string;
+  channel: string;
+  requesterId?: string;
+}) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const created = await createPastedRequest(staff, input);
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${created.studentId}`);
+    revalidatePath("/attendance");
+    return created;
+  });
+}
+
+/** 지시한 뒤의 결과 남기기 — 요청한 학부모에게 전달된다 */
+export async function recordInstructionResultAction(input: { id: string; note: string }) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const item = await recordInstructionResult(staff, input.id, { note: input.note });
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${item.student.id}`);
+    return item;
+  });
+}
+
+/** 학부모에게 카카오톡·문자·전화로 직접 보낸 답장 기록 — 보낸 글·사람·시각 */
+export async function recordParentReplyAction(input: { id: string; text: string }) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const item = await recordParentReply(staff, input.id, { text: input.text });
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${item.student.id}`);
+    return item;
+  });
+}
+
+/** 학부모 문의에 답장 — 저장·확인 처리 뒤 학부모 앱에 알린다 */
+export async function replyParentInquiryAction(input: { requestId: string; content: string }) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const { studentId } = await replyToParentInquiry(staff, input);
+    revalidatePath("/instructions");
+    revalidatePath(`/students/${studentId}`);
+    revalidatePath("/attendance");
+  });
+}
+
+/** 학부모 문의 답장 초안 (AI) — 고쳐서 보내는 용도라 저장하지 않는다 */
+export async function draftParentInquiryReplyAction(requestId: string) {
+  const staff = await requireStaff();
+  return attempt(async () => {
+    const reply = await draftParentInquiryReply(requestId, staff.id);
+    if (!reply) throw new MobileApiError("초안을 만들지 못했어요. 직접 적어 주세요", 422);
+    return reply;
   });
 }
 

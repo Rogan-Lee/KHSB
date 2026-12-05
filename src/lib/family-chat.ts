@@ -5,7 +5,8 @@
 //
 //  · 멤버 테이블 없음: 학부모는 ParentLink, 운영진은 직원 전체. 그때그때 계산한다.
 //  · 읽음: 학생·학부모는 개인별(FamilyChatRead), 운영진은 방마다 하나(staffReadAt)를 같이 쓴다.
-//  · 운영진 미확인은 학생·학부모 글(familyMessageAt)만 본다 — 입퇴실 자동 알림 때문에 배지가 켜지지 않게.
+//  · 운영진 미확인은 학생·학부모 글(familyMessageAt)만 본다 — 입퇴실 자동 안내 때문에 배지가 켜지지 않게.
+//  · 자동 안내(입퇴실·리포트·상벌점·신청 처리)는 SYSTEM 으로 저장하되 원장 이름을 붙여 운영진 말풍선으로 보여 준다.
 //  · 차단(src/lib/safety.ts): 단체방이라 전송은 막지 않고, 내가 차단한 사람의 글만 내 화면에서 뺀다.
 
 import { del } from "@vercel/blob";
@@ -13,6 +14,9 @@ import { z } from "zod";
 
 import type { FamilyChatSender } from "@/generated/prisma/enums";
 import { latestIdsPerGroup } from "@/lib/db/latest-per-group";
+import { familyNoticeCard, type FamilyNoticeCard } from "@/lib/family-notice";
+import { AI_SENDER_NAME } from "@/lib/inquiry-reply";
+import { draftInquiryReply, getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { authUserIdsForAppUsers, sendMobilePush, sendToStaff } from "@/lib/mobile-push";
 import { sanitizePortalAttachments, type PortalAttachment } from "@/lib/portal-attachments";
@@ -47,6 +51,8 @@ export type FamilyChatMessageView = {
   senderId: string | null;
   senderName: string;
   content: string;
+  /** 자동 안내면 카드로 그릴 내용 (카드를 모르는 예전 앱은 content 를 그대로 보여 준다) */
+  card: FamilyNoticeCard | null;
   attachments: PortalAttachment[];
   createdAt: string;
 };
@@ -177,16 +183,22 @@ export async function getFamilyThread(
   const me = viewerKey(viewer);
   const messages: FamilyChatMessageView[] = page
     .filter((m) => !(m.senderId && blocked.has(`${m.senderKind}:${m.senderId}`)))
-    .map((m) => ({
-      id: m.id,
-      mine: m.senderId !== null && `${m.senderKind}:${m.senderId}` === me,
-      senderKind: m.senderKind,
-      senderId: m.senderId,
-      senderName: m.senderName,
-      content: m.content,
-      attachments: sanitizePortalAttachments(m.attachments, MAX_ATTACHMENTS),
-      createdAt: m.createdAt.toISOString(),
-    }));
+    .map((m) => {
+      // 원장 이름으로 남긴 자동 안내 — 이미 나간 앱은 senderKind 만 보고 그리므로 여기서 STAFF 로 바꿔 내려 준다.
+      // 운영진 화면에는 직접 쓴 글과 헷갈리지 않게 "자동" 을 붙인다. 예전 "자동 알림" 글은 가운데 회색 줄 그대로.
+      const auto = m.senderKind === "SYSTEM" && m.senderName !== SYSTEM_NAME;
+      return {
+        id: m.id,
+        mine: m.senderId !== null && `${m.senderKind}:${m.senderId}` === me,
+        senderKind: auto ? "STAFF" : m.senderKind,
+        senderId: m.senderId,
+        senderName: auto && viewer.kind === "STAFF" ? `${m.senderName} · 자동` : m.senderName,
+        content: m.content,
+        card: auto ? familyNoticeCard(m.content, viewer.kind === "PARENT") : null,
+        attachments: sanitizePortalAttachments(m.attachments, MAX_ATTACHMENTS),
+        createdAt: m.createdAt.toISOString(),
+      };
+    });
 
   return { chatId: chat.id, studentId, hasMore, messages };
 }
@@ -351,22 +363,146 @@ async function notifyFamilyMessage(studentId: string, viewer: FamilyViewer, send
 }
 
 /**
- * 자동 알림(입퇴실·리포트 도착 등)을 방에 남긴다. 앱 알림은 보내지 않는다 —
- * 같은 사건의 학부모 푸시가 따로 나가기 때문. 실패해도 throw 하지 않는다.
+ * 자동 안내에 붙일 이름 — 재직 중인 원장 ("김OO 원장"). 없으면 예전처럼 "자동 알림".
+ * 데모 학생 방에는 데모 원장만, 실제 학생 방에는 실제 원장만 쓴다 (심사 계정에 실제 직원 이름이 보이지 않게).
+ */
+async function autoSenderName(studentId: string) {
+  // ponytail: 원장 계정이 여럿이면 가장 먼저 만든 계정. 고를 수 있어야 하면 AppSetting 으로
+  const director = await prisma.user.findFirst({
+    where: { role: "DIRECTOR", status: "ACTIVE", ...demoWall(studentId) },
+    orderBy: { createdAt: "asc" },
+    select: { name: true, role: true },
+  });
+  return director ? staffDisplayName(director.name, director.role) : SYSTEM_NAME;
+}
+
+/**
+ * 자동 안내(입퇴실·리포트·상벌점·신청 처리)를 원장 이름으로 방에 남긴다. 앱 알림은 보내지 않는다 —
+ * 같은 사건의 푸시가 따로 나가기 때문. 실패해도 throw 하지 않는다.
  */
 export async function postFamilySystemMessage(studentId: string, content: string) {
   try {
-    const chat = await ensureFamilyChat(studentId);
+    const [chat, senderName] = await Promise.all([ensureFamilyChat(studentId), autoSenderName(studentId)]);
     const now = new Date();
     await prisma.$transaction([
       prisma.familyChatMessage.create({
-        data: { chatId: chat.id, senderKind: "SYSTEM", senderName: SYSTEM_NAME, content, createdAt: now },
+        data: { chatId: chat.id, senderKind: "SYSTEM", senderName, content, createdAt: now },
         select: { id: true },
       }),
       prisma.familyChat.update({ where: { id: chat.id }, data: { lastMessageAt: now }, select: { id: true } }),
     ]);
   } catch (error) {
     console.error("[family-chat:system]", error);
+  }
+}
+
+// ─── AI 답변 (src/lib/inquiry-reply.ts) ────────────────────────────────
+// AI 글은 senderKind STAFF · senderId null · 이름 "AI 안내" 로 남긴다 — 이미 나간 앱에서도 운영진 말풍선으로 보인다.
+// staffReadAt 은 건드리지 않아 운영진 미확인이 그대로 남는다 (AI 답을 사람이 한 번 본다).
+
+const AI_HISTORY = 12;
+const AI_LINE_MAX = 300;
+/** 한 방에서 하루에 AI 가 답하는 횟수 */
+const AI_DAILY_LIMIT = 10;
+const KIND_LABEL: Record<FamilyChatSender, string> = {
+  STUDENT: "학생",
+  PARENT: "학부모",
+  STAFF: "운영진",
+  SYSTEM: "자동 안내",
+};
+const fromFamily = (kind: FamilyChatSender) => kind === "STUDENT" || kind === "PARENT";
+
+/** AI 에 넘길 대화 — 마지막 운영진 글 뒤에 이어진 학생·학부모 글이 문의, 그 앞이 앞선 대화. 이름 대신 역할로 적는다 */
+async function familyAiContext(chatId: string) {
+  const rows = (
+    await prisma.familyChatMessage.findMany({
+      where: { chatId, content: { not: "" } },
+      orderBy: { createdAt: "desc" },
+      take: AI_HISTORY,
+      select: { id: true, senderKind: true, content: true },
+    })
+  ).reverse();
+  let cut = rows.length;
+  while (cut > 0 && rows[cut - 1].senderKind !== "STAFF") cut--;
+  const asks = rows.slice(cut).filter((m) => fromFamily(m.senderKind));
+  if (asks.length === 0) return null;
+  return {
+    lastId: asks[asks.length - 1].id,
+    question: asks.map((m) => m.content).join("\n"),
+    history: rows
+      .slice(0, cut)
+      .map((m) => `${KIND_LABEL[m.senderKind]}: ${m.content.slice(0, AI_LINE_MAX)}`)
+      .join("\n"),
+  };
+}
+
+async function studentMaskTarget(studentId: string) {
+  const s = await prisma.student.findUnique({ where: { id: studentId }, select: { name: true } });
+  return [{ name: s?.name }];
+}
+
+/** 운영진이 누른 답변 초안 — 아직 답하지 않은 학생·학부모 글이 없거나 AI 가 못 쓰면 null */
+export async function draftFamilyReply(studentId: string, actorId: string) {
+  const chat = await ensureFamilyChat(studentId);
+  const ctx = await familyAiContext(chat.id);
+  if (!ctx) return null;
+  const draft = await draftInquiryReply({
+    channel: "FAMILY_CHAT",
+    question: ctx.question,
+    history: ctx.history,
+    targets: await studentMaskTarget(studentId),
+    studentId,
+    actorId,
+  });
+  return draft?.reply ?? null;
+}
+
+/**
+ * 학생·학부모 글 뒤처리 — 시설 안내에 답이 있는 단순 질문이면 AI 가 바로 답한다 (자동 답장을 켰을 때만).
+ * 앱 라우트가 after() 로 부른다. 실패해도 throw 하지 않는다.
+ */
+export async function autoReplyFamilyMessage(studentId: string, messageId: string) {
+  try {
+    const settings = await getInquiryAiSettings();
+    if (!settings.enabled || !settings.autoReply) return;
+    const chat = await ensureFamilyChat(studentId);
+    const ctx = await familyAiContext(chat.id);
+    // 사진만 보냈거나 그사이 다른 글이 올라왔으면 넘어간다 (새 글은 그 글의 차례에 본다)
+    if (ctx?.lastId !== messageId) return;
+    const used = await prisma.familyChatMessage.count({
+      where: { chatId: chat.id, senderKind: "STAFF", senderId: null, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+    });
+    if (used >= AI_DAILY_LIMIT) return;
+
+    const draft = await draftInquiryReply({
+      channel: "FAMILY_CHAT",
+      question: ctx.question,
+      history: ctx.history,
+      targets: await studentMaskTarget(studentId),
+      studentId,
+      settings,
+    });
+    if (!draft?.auto) return;
+
+    // AI 가 쓰는 동안 운영진이 답했거나 새 글이 왔으면 보내지 않는다
+    const latest = await prisma.familyChatMessage.findFirst({
+      where: { chatId: chat.id, senderKind: { not: "SYSTEM" } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (latest?.id !== messageId) return;
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.familyChatMessage.create({
+        data: { chatId: chat.id, senderKind: "STAFF", senderName: AI_SENDER_NAME, content: draft.reply, createdAt: now },
+        select: { id: true },
+      }),
+      prisma.familyChat.update({ where: { id: chat.id }, data: { lastMessageAt: now }, select: { id: true } }),
+    ]);
+    // 보낸 사람이 없는 운영진 글로 알린다 — 학생·학부모 모두에게, 운영진에게는 안 감
+    await notifyFamilyMessage(studentId, { kind: "STAFF", id: "" }, AI_SENDER_NAME, draft.reply.slice(0, 80));
+  } catch (error) {
+    console.error("[family-chat:ai]", error);
   }
 }
 

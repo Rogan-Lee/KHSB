@@ -111,7 +111,7 @@ export function Combobox({
           align="start"
         >
           <Command>
-            <CommandInput placeholder={searchPlaceholder} className="h-12 t4-regular" />
+            <CommandInput placeholder={searchPlaceholder} className="h-12 t4-regular pointer-coarse:t5-regular" />
             <CommandList>
               <CommandEmpty>{emptyMessage}</CommandEmpty>
               <CommandGroup className="p-x1_5">

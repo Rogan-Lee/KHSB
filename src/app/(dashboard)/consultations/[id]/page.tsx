@@ -13,6 +13,9 @@ import { StudentInfoReveal } from "@/components/mentoring/student-info-reveal";
 import { ConsultationRecordForm } from "@/components/consultations/consultation-record-form";
 import { FollowUpMessagePanel } from "@/components/consultations/followup-message-panel";
 import { CATEGORY_META, STATUS_META, TYPE_LABEL, formatKST } from "@/components/consultations/consultation-tones";
+import { ConsultationDiagnosisPanel } from "@/components/admission/diagnosis-actions";
+import { diagnosisStatus } from "@/components/admission/diagnosis-status";
+import { isFullAccess } from "@/lib/roles";
 import { requireDashboardSession } from "../../_lib/page-guard";
 
 export default async function ConsultationDetailPage({
@@ -20,7 +23,7 @@ export default async function ConsultationDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireDashboardSession();
+  const session = await requireDashboardSession();
 
   const { id } = await params;
 
@@ -44,6 +47,15 @@ export default async function ConsultationDetailPage({
   });
 
   if (!consultation) notFound();
+
+  // 입시 진단서는 원장급만 다룬다 (src/actions/admission.ts 와 같은 기준)
+  const canDiagnose = isFullAccess(session.user.role);
+  const diagnosis = canDiagnose
+    ? await prisma.admissionDiagnosis.findUnique({
+        where: { consultationId: id },
+        select: { id: true, token: true, submittedAt: true, generatedAt: true, confirmedAt: true },
+      })
+    : null;
 
   const s = consultation.student;
   const isProspect = !s;
@@ -184,6 +196,20 @@ export default async function ConsultationDetailPage({
               (consultation as Record<string, unknown>).prospectPhone as string | null
             }
           />
+
+          {canDiagnose && (
+            <ConsultationDiagnosisPanel
+              consultationId={consultation.id}
+              diagnosis={
+                diagnosis && {
+                  id: diagnosis.id,
+                  token: diagnosis.token,
+                  submitted: diagnosis.submittedAt != null,
+                  status: diagnosisStatus({ ...diagnosis, hasReport: diagnosis.generatedAt != null }),
+                }
+              }
+            />
+          )}
 
           <Section title="면담 내용 기록">
             <ConsultationRecordForm

@@ -341,7 +341,8 @@ export function SearchField({
       <input
         type="search"
         {...props}
-        className="h-full min-w-0 flex-1 bg-transparent t4-regular text-fg-neutral outline-none placeholder:text-fg-placeholder [&::-webkit-search-cancel-button]:hidden"
+        // 터치 기기에서는 16px — iOS 가 포커스 때 화면을 확대하지 않게 (mobile-ui 규칙 4)
+        className="h-full min-w-0 flex-1 bg-transparent t4-regular text-fg-neutral outline-none placeholder:text-fg-placeholder pointer-coarse:t5-regular [&::-webkit-search-cancel-button]:hidden"
       />
       {onClear && hasValue && (
         <button

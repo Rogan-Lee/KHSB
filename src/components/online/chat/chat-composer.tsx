@@ -26,6 +26,7 @@ export function ChatComposer({
   disabled,
   variant = "default",
   uploadFields,
+  onDraft,
 }: {
   chatId: string;
   studentToken?: string; // 학생 측이면 토큰, 직원 측이면 undefined
@@ -38,12 +39,30 @@ export function ChatComposer({
   variant?: "default" | "portal";
   /** /api/online/upload 에 보낼 폼 필드를 바꿀 때 (가족 톡방: context=family-chat + studentId). 없으면 1:1 채팅 */
   uploadFields?: Record<string, string>;
+  /** 직원 화면 — 주면 "AI 초안" 버튼이 생긴다. 초안 글을 돌려주고, 못 만들면 null */
+  onDraft?: () => Promise<string | null>;
 }) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [drafting, setDrafting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const handleDraft = async () => {
+    if (!onDraft || drafting) return;
+    if (text.trim() && !window.confirm("적어 둔 내용을 AI 초안으로 바꿀까요?")) return;
+    setDrafting(true);
+    try {
+      const draft = await onDraft();
+      if (draft) setText(draft);
+      else toast.error("초안을 만들지 못했어요. 답할 글이 없으면 직접 적어 주세요");
+    } catch {
+      toast.error("초안을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요");
+    } finally {
+      setDrafting(false);
+    }
+  };
 
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !isPending;
 
@@ -280,6 +299,18 @@ export function ChatComposer({
           disabled={attachBusy}
           accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.doc,.hwp,.hwpx,.zip"
         />
+        {onDraft && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleDraft}
+            disabled={disabled || isPending || drafting}
+            title="마지막 문의에 보낼 답변을 AI가 먼저 써 줘요"
+          >
+            {drafting ? <Loader2 className="animate-spin" /> : null}
+            AI 초안
+          </Button>
+        )}
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -290,10 +321,12 @@ export function ChatComposer({
             }
           }}
           rows={1}
-          placeholder="메시지 입력 (Shift+Enter 줄바꿈)"
+          // AI 초안 버튼이 있으면 휴대폰 폭에서 안내 문구가 두 줄로 꺾인다 — 짧게 쓴다
+          placeholder={onDraft ? "메시지 입력" : "메시지 입력 (Shift+Enter 줄바꿈)"}
           aria-label="메시지"
-          disabled={disabled || isPending}
-          className={cn(inputBaseClass, "field-sizing-content max-h-32 min-h-10 flex-1 resize-none py-x2")}
+          disabled={disabled || isPending || drafting}
+          // 휴대폰에선 16px (iOS 확대 방지)
+          className={cn(inputBaseClass, "field-sizing-content max-h-32 min-h-10 flex-1 resize-none py-x2 t5-regular md:t4-regular")}
         />
         <Button
           type="button"

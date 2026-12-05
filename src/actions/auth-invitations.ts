@@ -7,6 +7,7 @@ import { authServer } from "@/lib/auth-server";
 import { getAppUrl } from "@/lib/app-url";
 import type { BulkInvitationResult } from "@/lib/auth-invitations";
 import { createOpaqueToken, hashAuthToken } from "@/lib/auth-tokens";
+import { groupStudentsByParentPhone } from "@/lib/parent-invite";
 import { prisma } from "@/lib/prisma";
 import { requireFullAccess } from "@/lib/roles";
 
@@ -124,30 +125,28 @@ async function issueStudentInvitation(
   };
 }
 
+type ParentInviteStudent = { id: string; name: string; parentPhone: string };
+
+/** 한 가정(형제·자매) 몫의 학부모 초대 하나. students 는 같은 학부모의 자녀여야 한다. */
 async function issueParentInvitation(
-  targetStudentIds: string[],
+  students: ParentInviteStudent[],
   relation: string | null,
   invitedById: string,
-): Promise<IssuedInvitation & { parentPhone: string }> {
-  const ids = Array.from(new Set(targetStudentIds)).slice(0, 10);
-  const students = await prisma.student.findMany({
-    where: { id: { in: ids }, status: "ACTIVE" },
-    select: { id: true, name: true, parentPhone: true },
-  });
-  if (students.length === 0 || students.length !== ids.length) {
-    throw new Error("활성 학생을 찾을 수 없습니다");
-  }
-
+): Promise<IssuedInvitation> {
+  const ids = students.map((s) => s.id);
+  const primary = students[0];
   const token = createOpaqueToken();
-  const tokenHash = hashAuthToken(token);
   const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
-  const primary = students.find((s) => s.id === ids[0]) ?? students[0];
 
   await prisma.$transaction([
     prisma.authInvitation.updateMany({
+      // 이 자녀가 들어 있는 대기 초대는 모두 취소 — 예전에 여러 가정을 한 링크로 묶어 발급한 것도 여기서 끊긴다
       where: {
         type: "PARENT",
-        targetStudentId: { in: ids },
+        OR: [
+          { targetStudentId: { in: ids } },
+          { targetStudentIds: { hasSome: ids } },
+        ],
         acceptedAt: null,
         revokedAt: null,
       },
@@ -156,7 +155,7 @@ async function issueParentInvitation(
     prisma.authInvitation.create({
       data: {
         type: "PARENT",
-        tokenHash,
+        tokenHash: hashAuthToken(token),
         targetStudentId: primary.id,
         targetStudentIds: ids,
         parentRelation: relation,
@@ -168,33 +167,66 @@ async function issueParentInvitation(
 
   return {
     expiresAt: expiresAt.toISOString(),
-    name: `${primary.name} 학부모`,
-    parentPhone: primary.parentPhone,
+    name: `${students.map((s) => s.name).join("·")} 학부모${
+      primary.parentPhone ? ` (${primary.parentPhone})` : ""
+    }`,
     url: `${getAppUrl()}/sign-up?token=${encodeURIComponent(token)}`,
   };
 }
 
-export async function createParentAuthInvitation(input: {
+/**
+ * 학부모 초대 일괄 발급 — 고른 학생을 학부모 전화번호로 묶어 가정마다 링크 하나씩.
+ * (예전엔 고른 학생 전부를 링크 하나에 묶어, 여러 학생을 골라도 링크가 하나만 나왔다)
+ */
+export async function createParentAuthInvitations(input: {
   studentIds: string[];
   relation?: string;
-}) {
+}): Promise<BulkInvitationResult[]> {
   const session = await auth();
   if (!session) throw new Error("Unauthorized");
   requireFullAccess(session.user.role);
 
-  if (input.studentIds.length === 0) {
+  const ids = Array.from(new Set(input.studentIds)).slice(0, 200);
+  if (ids.length === 0) {
     throw new Error("자녀 학생을 선택하세요");
   }
 
-  const issued = await issueParentInvitation(
-    input.studentIds,
-    input.relation?.trim() || null,
-    session.user.id,
-  );
+  const found = await prisma.student.findMany({
+    where: { id: { in: ids }, status: "ACTIVE" },
+    select: { id: true, name: true, parentPhone: true },
+  });
+  const byId = new Map(found.map((s) => [s.id, s]));
+  const students = ids.flatMap((id) => byId.get(id) ?? []);
+  if (students.length === 0) {
+    throw new Error("활성 학생을 찾을 수 없습니다");
+  }
+
+  const relation = input.relation?.trim() || null;
+  const results: BulkInvitationResult[] = [];
+  // 순차 처리: 풀 고갈을 피하고 가정별 성공/실패를 독립적으로 수집한다.
+  for (const family of groupStudentsByParentPhone(students)) {
+    try {
+      const issued = await issueParentInvitation(family, relation, session.user.id);
+      results.push({
+        expiresAt: issued.expiresAt,
+        id: family[0].id,
+        name: issued.name,
+        ok: true,
+        url: issued.url,
+      });
+    } catch (error) {
+      results.push({
+        error: error instanceof Error ? error.message : "초대를 만들지 못했습니다",
+        id: family[0].id,
+        name: `${family[0].name} 학부모`,
+        ok: false,
+      });
+    }
+  }
 
   revalidatePath("/admin/auth");
 
-  return issued;
+  return results;
 }
 
 export async function createAuthInvitation(input: CreateInvitationInput) {

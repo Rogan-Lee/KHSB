@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { clientIp } from "@/lib/privacy/access-log";
 import { CONSENT_DOC_VERSION, todayConsentDate } from "@/lib/privacy/consent";
+import { draftInquiryReply } from "@/lib/inquiry-reply-ai";
 import { requireStaff } from "@/lib/roles";
 import { randomInt, randomUUID } from "node:crypto";
 import { checkMessageExists, createSmsQrCode, OCTOMO_RECEIVER } from "@/lib/octomo";
@@ -471,6 +472,27 @@ export async function setWaitlistStatus(id: string, status: WaitlistStatus): Pro
   ]);
   revalidatePath("/waitlist");
   return { ok: true };
+}
+
+/** 문의 답변 초안 (AI) — 복사해 카톡·문자로 보내는 용도라 저장하지 않는다. */
+export async function draftWaitlistReply(id: string): Promise<Result<string>> {
+  const session = await auth();
+  requireStaff(session?.user?.role);
+
+  const entry = await prisma.waitlist.findUnique({
+    where: { id },
+    select: { name: true, grade: true, note: true },
+  });
+  if (!entry) return { ok: false, error: "신청 내역을 찾을 수 없습니다" };
+  if (!entry.note?.trim()) return { ok: false, error: "문의 내용이 없어서 초안을 만들 수 없어요" };
+  const draft = await draftInquiryReply({
+    channel: "WAITLIST",
+    question: `${entry.grade ? `학년: ${entry.grade}\n` : ""}${entry.note}`,
+    targets: [{ name: entry.name }],
+    actorId: session!.user.id,
+  });
+  if (!draft) return { ok: false, error: "초안을 만들지 못했어요. 직접 적어 주세요" };
+  return { ok: true, data: draft.reply };
 }
 
 /** 취소 + 사유 기록. */

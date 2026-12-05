@@ -98,7 +98,7 @@ export function StudentsListView({ students }: StudentsListViewProps) {
         />
       </TableCard>
     );
-  } else if (visible.length === 0 && (filtersActive || view === "grid")) {
+  } else if (visible.length === 0) {
     content = (
       <TableCard>
         <EmptyState
@@ -147,7 +147,7 @@ export function StudentsListView({ students }: StudentsListViewProps) {
               <FilterChip
                 key={g ?? "__all"}
                 selected={classGroup === g}
-                count={g ? byMentor.filter((s) => s.classGroup === g).length : undefined}
+                count={g ? byMentor.filter((s) => s.classGroup === g).length : byMentor.length}
                 onClick={() => setClassGroup(g)}
               >
                 {g ?? "전체 반"}

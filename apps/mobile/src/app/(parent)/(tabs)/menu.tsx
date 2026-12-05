@@ -5,8 +5,10 @@ import {
   CalendarOff,
   Car,
   Check,
+  ClipboardCheck,
   GraduationCap,
   Headset,
+  ListChecks,
   LogOut,
   Megaphone,
   MessageSquareText,
@@ -61,9 +63,11 @@ const ROUTES = {
   parking: '/(parent)/parking' as Href,
   lunch: '/(parent)/lunch' as Href,
   schedule: '/(parent)/schedule' as Href,
+  planner: '/(parent)/planner' as Href,
   exams: '/(parent)/exams' as Href,
   vocabDeferral: '/(parent)/vocab-deferral' as Href,
   inquiries: '/(parent)/inquiries' as Href,
+  guidance: '/(parent)/guidance' as Href,
   notices: '/(parent)/notices' as Href,
   requests: '/(parent)/requests' as Href,
   linkChild: '/(parent)/link-child' as Href,
@@ -153,6 +157,13 @@ export default function ParentMenuScreen() {
       ) : undefined,
     },
     {
+      href: ROUTES.planner,
+      label: '공부 계획',
+      description: '자녀가 쓴 날짜별 계획과 완료 여부',
+      icon: ListChecks,
+      tone: 'brand',
+    },
+    {
       href: ROUTES.requests,
       label: '쪽잠·네트워크 신청 기록',
       description: '자녀가 신청한 내역과 승인 결과',
@@ -187,6 +198,13 @@ export default function ParentMenuScreen() {
   ];
 
   const talk: Item[] = [
+    {
+      href: ROUTES.guidance,
+      label: '지도 요청',
+      description: '자녀 지도 부탁 · 전달·확인 내역',
+      icon: ClipboardCheck,
+      tone: 'ok',
+    },
     {
       href: ROUTES.inquiries,
       label: '원장님께 문의',

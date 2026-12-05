@@ -43,10 +43,16 @@ export function TalkResultDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {failed.length === 0 ? (
-          <Notice tone="ok">선택한 학부모 모두에게 알림톡 청구서를 보냈어요.</Notice>
-        ) : (
+        {failed.length > 0 ? (
           <Notice tone="warn">아래 학부모에게는 보내지 못했어요. 사유를 확인한 뒤 다시 시도하거나 직접 전달해 주세요.</Notice>
+        ) : (
+          skipped === 0 && <Notice tone="ok">선택한 학부모 모두에게 알림톡 청구서를 보냈어요.</Notice>
+        )}
+        {skipped > 0 && (
+          <Notice tone="warn">
+            남은 {skipped}건은 보내지 않았어요. 알림톡 보내기를 다시 누르면 아직 받지 못한 학부모에게만 이어서 보낼 수
+            있어요.
+          </Notice>
         )}
 
         <ul className="max-h-80 divide-y divide-stroke-neutral-muted overflow-y-auto rounded-r3 border border-stroke-neutral-muted">

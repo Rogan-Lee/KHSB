@@ -1,31 +1,30 @@
+import { useRouter, type Href } from 'expo-router';
 import { Check } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Section, Skeleton, Text, color, radius, space } from '@/design';
+import { Press, Section, SectionAction, Skeleton, Text, color, radius, space } from '@/design';
 import { useChildQuery } from '@/features/parent/child-query';
-import { addDays, duration, kstToday } from '@/features/parent/today-format';
-import { SUBJECTS } from '@/features/student-planner/planner';
+import { addDays, dayShort, duration, kstToday } from '@/features/parent/today-format';
+import { mondayOf, progressOf, SUBJECTS, visible } from '@/features/student-planner/planner';
 import { DAY_LABELS, dotColor, dowOf } from '@/features/student-plan/format';
 import { parentApi } from '@/lib/api/parent-today';
-import type { DailyPlan, PlansRangeResponse, TimerState } from '@/lib/api/student-plan';
+import type { DailyPlan, PlanItem, PlansRangeResponse, TimerState } from '@/lib/api/student-plan';
 
 const MAX_ITEMS = 6;
 
-/** 월요일 */
-function mondayOf(key: string) {
-  const w = new Date(`${key}T00:00:00Z`).getUTCDay();
-  return addDays(key, -((w + 6) % 7));
-}
+/** 자녀 공부 계획 전체 보기((parent)/planner) — 날짜(YYYY-MM-DD)를 주면 그날로 열린다 */
+const plannerHref = (date?: string) => `/(parent)/planner${date ? `?date=${date}` : ''}` as Href;
 
 /** 학부모 홈 — 자녀가 쓴 이번 주 공부 계획(읽기 전용): 오늘 할 일 + 월~일 달성 */
 export function ChildPlanCard({ studentId }: { studentId: string }) {
+  const router = useRouter();
   const monday = mondayOf(kstToday());
   const q = useChildQuery<PlansRangeResponse>(parentApi.plans(studentId, monday, addDays(monday, 6)), studentId);
   const data = q.data;
   const todayPlan = data?.days.find((d) => d.date === data.today);
   // 빈 text 는 대시보드 시간표가 만든 빈 줄 — 세지 않는다
-  const items = (todayPlan?.items ?? []).filter((it) => it.text.trim());
+  const items = visible(todayPlan?.items ?? []);
   const done = items.filter((it) => it.done).length;
   const timer = useChildQuery<TimerState>(parentApi.timer(studentId), studentId).data;
 
@@ -34,7 +33,8 @@ export function ChildPlanCard({ studentId }: { studentId: string }) {
       title="공부 계획"
       description={
         !data ? undefined : items.length > 0 ? `오늘 ${items.length}개 중 ${done}개 완료` : '오늘 계획이 아직 없어요'
-      }>
+      }
+      action={<SectionAction href={plannerHref()}>전체 보기</SectionAction>}>
       {!data ? (
         q.isLoading ? (
           <View style={{ gap: space.x3 }}>
@@ -53,28 +53,7 @@ export function ChildPlanCard({ studentId }: { studentId: string }) {
           {items.length > 0 && (
             <View style={{ gap: space.x2 }}>
               {items.slice(0, MAX_ITEMS).map((it, i) => (
-                <View
-                  key={it.id || `i${i}`}
-                  style={s.item}
-                  accessibilityLabel={`${it.subject ? `${it.subject} ` : ''}${it.text} ${it.done ? '완료' : '아직'}`}>
-                  <View style={[s.box, it.done && s.boxOn]}>
-                    {it.done && <Check color={color.palette.staticWhite} size={12} strokeWidth={3} />}
-                  </View>
-                  <View style={[s.dot, { backgroundColor: dotColor(it.colorCode) }]} />
-                  <Text
-                    variant="t4-regular"
-                    color={it.done ? 'neutralSubtle' : 'neutral'}
-                    numberOfLines={1}
-                    style={[{ flex: 1, minWidth: 0 }, it.done && s.strike]}>
-                    {it.subject && !it.text.startsWith(it.subject) ? (
-                      <Text variant="t4-medium" color="neutralSubtle">
-                        {it.subject}
-                        {'  '}
-                      </Text>
-                    ) : null}
-                    {it.text}
-                  </Text>
-                </View>
+                <PlanLine key={it.id || `i${i}`} item={it} />
               ))}
               {items.length > MAX_ITEMS && (
                 <Text variant="t3-regular" color="neutralSubtle">
@@ -83,10 +62,51 @@ export function ChildPlanCard({ studentId }: { studentId: string }) {
               )}
             </View>
           )}
-          <WeekStrip days={data.days} today={data.today} />
+          <PlanWeekStrip
+            days={data.days}
+            today={data.today}
+            onPressDay={(date) => router.push(plannerHref(date))}
+          />
         </View>
       )}
     </Section>
+  );
+}
+
+/**
+ * 계획 한 줄(읽기 전용) — 상자는 완료 표시일 뿐 누를 수 없다.
+ * full: 전체 보기 화면용 — 글을 줄이지 않고 목표 시간도 보인다.
+ */
+export function PlanLine({ item, full = false }: { item: PlanItem; full?: boolean }) {
+  const size = full ? 't5' : 't4';
+  return (
+    <View
+      accessible
+      style={s.item}
+      accessibilityLabel={`${item.subject ? `${item.subject} ` : ''}${item.text} ${item.done ? '완료' : '아직'}`}>
+      <View style={[s.box, item.done && s.boxOn]}>
+        {item.done && <Check color={color.palette.staticWhite} size={12} strokeWidth={3} />}
+      </View>
+      <View style={[s.dot, { backgroundColor: dotColor(item.colorCode) }]} />
+      <Text
+        variant={`${size}-regular`}
+        color={item.done ? 'neutralSubtle' : 'neutral'}
+        numberOfLines={full ? undefined : 1}
+        style={[{ flex: 1, minWidth: 0 }, item.done && s.strike]}>
+        {item.subject && !item.text.startsWith(item.subject) ? (
+          <Text variant={`${size}-medium`} color="neutralSubtle">
+            {item.subject}
+            {'  '}
+          </Text>
+        ) : null}
+        {item.text}
+      </Text>
+      {full && item.duration ? (
+        <Text variant="t3-medium" color="neutralSubtle" tabular>
+          {duration(item.duration)}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -145,23 +165,48 @@ function TimerLines({ timer }: { timer: TimerState }) {
   );
 }
 
-function WeekStrip({ days, today }: { days: DailyPlan[]; today: string }) {
+/**
+ * 월~일 요일 줄 — 요일마다 완료 수/전체 수. 요일을 누르면 onPressDay(그 날짜).
+ * selected 를 주면 날짜를 고르는 줄이 된다(전체 보기 화면): 날짜 숫자와 고른 날 표시가 붙고, 아직 오지 않은 날도 흐리게 하지 않는다.
+ */
+export function PlanWeekStrip({
+  days,
+  today,
+  selected,
+  onPressDay,
+}: {
+  days: DailyPlan[];
+  today: string;
+  selected?: string;
+  onPressDay: (date: string) => void;
+}) {
+  const picker = selected !== undefined;
   return (
     <View style={s.strip}>
       {days.map((d) => {
-        const list = d.items.filter((it) => it.text.trim());
-        const doneN = list.filter((it) => it.done).length;
-        const ratio = list.length ? doneN / list.length : 0;
+        const { total, done, ratio } = progressOf(d.items);
         const isToday = d.date === today;
-        const future = d.date > today;
+        const on = d.date === selected;
         return (
-          <View
+          <Press
             key={d.date}
-            style={[s.day, future && { opacity: 0.5 }]}
-            accessibilityLabel={`${DAY_LABELS[dowOf(d.date)]}요일 ${list.length ? `${list.length}개 중 ${doneN}개 완료` : '계획 없음'}`}>
+            onPress={() => onPressDay(d.date)}
+            scale={0}
+            pressedBg
+            accessibilityRole="button"
+            accessibilityState={picker ? { selected: on } : undefined}
+            accessibilityLabel={`${dayShort(d.date)}${isToday ? ' 오늘' : ''}, ${total ? `${total}개 중 ${done}개 완료` : '계획 없음'}`}
+            style={[s.day, !picker && d.date > today && { opacity: 0.5 }]}>
             <Text variant="t3-bold" color={isToday ? 'brand' : 'neutralSubtle'}>
               {DAY_LABELS[dowOf(d.date)]}
             </Text>
+            {picker && (
+              <View style={[s.date, on && { backgroundColor: color.bg.neutralInverted }]}>
+                <Text variant="t5-bold" tabular color={on ? 'neutralInverted' : isToday ? 'brand' : 'neutral'}>
+                  {Number(d.date.slice(8))}
+                </Text>
+              </View>
+            )}
             <View style={s.track}>
               <View
                 style={[
@@ -170,10 +215,10 @@ function WeekStrip({ days, today }: { days: DailyPlan[]; today: string }) {
                 ]}
               />
             </View>
-            <Text variant="t2-medium" color={list.length ? 'neutralMuted' : 'placeholder'} tabular>
-              {list.length ? `${doneN}/${list.length}` : '–'}
+            <Text variant="t2-medium" color={total ? 'neutralMuted' : 'placeholder'} tabular>
+              {total ? `${done}/${total}` : '–'}
             </Text>
-          </View>
+          </Press>
         );
       })}
     </View>
@@ -197,14 +242,23 @@ const s = StyleSheet.create({
   subjects: { flexDirection: 'row', flexWrap: 'wrap', gap: space.x3 },
   subject: { flexDirection: 'row', alignItems: 'center', gap: space.x1_5 },
   strike: { textDecorationLine: 'line-through', textDecorationColor: color.fg.placeholder },
+  // 칸 사이 간격·위아래 여백을 칸 안쪽 여백으로 넣어 누르는 자리를 넓힌다(7칸이라 너비는 화면이 정한다)
   strip: {
     flexDirection: 'row',
-    gap: space.x1_5,
-    padding: space.x3,
+    paddingHorizontal: space.x1,
     borderRadius: radius.r4,
     backgroundColor: color.bg.layerFill,
   },
-  day: { flex: 1, minWidth: 0, alignItems: 'center', gap: space.x1_5 },
+  day: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    gap: space.x1_5,
+    paddingHorizontal: space.x1,
+    paddingVertical: space.x3,
+    borderRadius: radius.r3,
+  },
+  date: { width: space.x8, height: space.x8, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
   track: { width: '100%', height: 4, borderRadius: radius.full, backgroundColor: color.stroke.neutralWeak, overflow: 'hidden' },
   fill: { height: 4, borderRadius: radius.full },
 });
