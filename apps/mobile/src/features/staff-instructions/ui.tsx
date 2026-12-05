@@ -46,7 +46,7 @@ export function splitKind(content: string) {
   return m ? { kind: m[1], text: content.slice(m[0].length) } : { kind: null, text: content };
 }
 
-/** 학생에게 보낼 지시 입력 — 글자 수 · 출처 안내 · 부모님 언급 경고 */
+/** 학생에게 전달할 내용 입력 — 글자 수 · 출처 안내 · 부모님 언급 경고 */
 export function InstructionField({
   header,
   value,
@@ -105,7 +105,7 @@ async function offerParentReply(item: StaffInstruction, onRecorded: () => void) 
   const ok = await confirm({
     title: '학부모님께 답장을 보낼까요?',
     message:
-      '이 학부모님은 앱을 쓰지 않아서 알림을 받지 못해요. 카카오톡이나 문자로 직접 보내 주세요. 보낸 지시에서 나중에 보낼 수도 있어요.',
+      '이 학부모님은 앱을 쓰지 않아서 알림을 받지 못해요. 카카오톡이나 문자로 직접 보내 주세요. 나중에 전달한 글에서 보낼 수도 있어요.',
     confirmText: '답장 보내기',
     cancelText: '나중에',
   });
@@ -123,7 +123,7 @@ async function offerParentReply(item: StaffInstruction, onRecorded: () => void) 
 }
 
 /**
- * 보낸 지시 한 건 — 출처(학부모 요청 원문) · 보낸 사람 · 학생 확인 · 결과 · 학부모 답장(직접 보내고 기록).
+ * 전달한 글 한 건 — 출처(학부모 요청 원문) · 보낸 사람 · 학생 확인 · 결과 · 학부모 답장(직접 보내고 기록).
  * onChanged 는 결과·답장 기록을 저장한 뒤 목록을 다시 불러온다.
  */
 export function InstructionItem({
@@ -142,14 +142,14 @@ export function InstructionItem({
   const { result, reply, replyText } = item;
   // 아직 알리지 않은 내용이 있다 — 답장을 직접 보내고 기록해야 한다
   const replyDue = item.replyDue === true;
-  // 결과는 학부모 요청으로 보낸 지시에만 남긴다. 예전 서버는 result 를 보내지 않으므로(undefined) 그때는 숨긴다
+  // 결과는 학부모 요청으로 전달한 글에만 남긴다. 예전 서버는 result 를 보내지 않으므로(undefined) 그때는 숨긴다
   const canRecord = !!request && !!item.sentAt && result !== undefined;
   // 앱을 쓰지 않는 학부모 — 알림이 가지 않으니 답장을 운영진이 직접 보낸다
   const byHand = item.request?.parentInApp === false;
   return (
     <View style={{ gap: space.x2 }}>
       <View style={s.row}>
-        {request ? <Badge tone="brand">학부모 요청</Badge> : <Badge tone="gray">바로 지시</Badge>}
+        {request ? <Badge tone="brand">학부모 요청</Badge> : <Badge tone="gray">바로 전달</Badge>}
         {channel ? <Badge tone="gray">{channel}</Badge> : null}
         {item.ackedAt ? <Badge tone="ok">학생 확인</Badge> : <Badge tone="warn">확인 전</Badge>}
         {replyDue ? <Badge tone="warn">답장 보낼 때</Badge> : null}
@@ -337,7 +337,7 @@ function ReplySheet({
 }
 
 /**
- * 지시한 뒤의 결과 남기기·고치기 — 요청한 학부모에게 전달되고 학생에게는 보이지 않는다.
+ * 전달한 뒤의 결과 남기기·고치기 — 요청한 학부모에게 전달되고 학생에게는 보이지 않는다.
  * 열 때마다 새로 마운트해서 입력이 저장된 결과에서 시작한다. 키보드·아래 여백은 BottomSheet 가 맡는다.
  */
 function ResultSheet({
@@ -383,7 +383,7 @@ function ResultSheet({
       onClose={onClose}
       dismissible={!saving}
       title={before == null ? '결과 남기기' : '결과 고치기'}
-      description={`${item.student.name} 학생이 지시를 받은 뒤 어떻게 했는지 적어 주세요.`}
+      description={`전달한 뒤 ${item.student.name} 학생이 어떻게 했는지 적어 주세요.`}
       footer={
         <>
           <Button variant="gray" size="lg" disabled={saving} onPress={onClose} style={{ flex: 1 }}>
@@ -498,7 +498,7 @@ export function RequestDetail({
         requestId: item.id,
         draftId: draft?.id,
       });
-      toast(`${item.student.name} 학생에게 보냈어요`, 'success');
+      toast(`${item.student.name} 학생에게 전달했어요`, 'success');
       onDone();
       // 답장을 지금 보낼지는 onDone 뒤에 따로 묻는다 — 기다리지 않으므로 닫기·새로고침은 그대로 간다
       if (byHand) void offerParentReply(sent, onChanged);
@@ -553,7 +553,7 @@ export function RequestDetail({
   async function checkOnly() {
     if (busy) return;
     const ok = await confirm({
-      title: '지시 없이 확인만 할까요?',
+      title: '전달하지 않고 확인만 할까요?',
       message: '학생에게는 아무것도 가지 않고, 이 요청은 처리한 걸로 바뀌어요.',
       confirmText: '확인만',
     });
@@ -599,7 +599,7 @@ export function RequestDetail({
 
       {byHand ? (
         <Notice tone="info">
-          이 학부모님은 앱을 쓰지 않아요. 학생에게 보낸 뒤 답장을 카카오톡이나 문자로 직접 보내 주세요.
+          이 학부모님은 앱을 쓰지 않아요. 학생에게 전달한 뒤 답장을 카카오톡이나 문자로 직접 보내 주세요.
         </Notice>
       ) : null}
 
@@ -612,14 +612,14 @@ export function RequestDetail({
       <InstructionField
         header={
           <>
-            <Text variant="t5-medium">학생에게 보낼 지시</Text>
+            <Text variant="t5-medium">학생에게 전달할 내용</Text>
             {draft ? <Badge tone="violet">AI 초안</Badge> : null}
           </>
         }
         value={text}
         onChangeText={setText}
         editable={!busy}
-        placeholder="학생에게 전할 말을 적어 주세요"
+        placeholder="학생에게 전달할 내용을 적어 주세요"
       />
 
       <View style={s.row}>
@@ -665,7 +665,7 @@ export function RequestDetail({
         disabled={!content || (!!busy && busy !== 'send')}
         onPress={() => void send()}
         style={{ flex: 2 }}>
-        학생에게 보내기
+        학생에게 전달
       </Button>
     </>
   );

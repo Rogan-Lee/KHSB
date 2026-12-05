@@ -14,7 +14,7 @@ import { useResponsive } from '@/lib/responsive';
 type Tab = 'pending' | 'sent';
 
 /**
- * 학생 지시 — 학부모 요청마다 AI 초안을 고쳐 학생에게 보내거나 확인만 한다. 보낸 지시와 학생 확인도 여기서.
+ * 학부모 요청 — 요청마다 AI 초안을 고쳐 학생에게 전달하거나 확인만 한다. 전달한 글의 학생 확인·결과·학부모 답장도 여기서.
  * 학생은 학부모 요청이라는 걸 모른다 (서버가 원문을 학생에게 주지 않음).
  */
 export default function StaffInstructionsScreen() {
@@ -46,7 +46,7 @@ export default function StaffInstructionsScreen() {
           {pending.length > 0 ? `처리할 요청 ${pending.length}` : '처리할 요청'}
         </Chip>
         <Chip selected={tab === 'sent'} onPress={() => setTab('sent')}>
-          보낸 지시
+          전달한 글
         </Chip>
       </ChipGroup>
 
@@ -77,7 +77,7 @@ export default function StaffInstructionsScreen() {
         )
       ) : sent.length === 0 ? (
         <Section>
-          <EmptyState icon={ClipboardPen} title="보낸 지시가 없어요" />
+          <EmptyState icon={ClipboardPen} title="전달한 글이 없어요" />
         </Section>
       ) : (
         <Section>
@@ -96,7 +96,7 @@ export default function StaffInstructionsScreen() {
 
   if (isTablet) {
     return (
-      <Screen kind="push" title="학생 지시" backFallback="/(staff)/(tabs)" scroll={false} maxWidth={0}>
+      <Screen kind="push" title="학부모 요청" backFallback="/(staff)/(tabs)" scroll={false} maxWidth={0}>
         <TwoPane
           master={
             <PaneScroll refreshing={isRefreshing} onRefresh={reload}>
@@ -118,14 +118,14 @@ export default function StaffInstructionsScreen() {
           detailVisible={selected != null}
           onCloseDetail={() => setSelectedId(null)}
           emptyTitle="학부모 요청을 선택하세요"
-          emptyMessage="왼쪽에서 고르면 AI 초안을 고쳐 학생에게 보낼 수 있어요."
+          emptyMessage="왼쪽에서 고르면 AI 초안을 고쳐 학생에게 전달할 수 있어요."
         />
       </Screen>
     );
   }
 
   return (
-    <Screen kind="push" title="학생 지시" backFallback="/(staff)/(tabs)" refreshing={isRefreshing} onRefresh={reload}>
+    <Screen kind="push" title="학부모 요청" backFallback="/(staff)/(tabs)" refreshing={isRefreshing} onRefresh={reload}>
       {list}
       {selected ? (
         <RequestDetail

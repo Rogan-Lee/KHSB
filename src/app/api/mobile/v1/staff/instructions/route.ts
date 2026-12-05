@@ -9,7 +9,7 @@ import {
   sendInstructionPushes,
 } from "@/lib/student-instructions";
 
-/** 학생 지시 받은함 — GET (처리 안 한 학부모 요청 + 보낸 지시) · GET ?studentId= (그 학생의 보낸 지시) */
+/** 학부모 요청 받은함 — GET (처리 안 한 학부모 요청 + 전달한 글) · GET ?studentId= (그 학생에게 전달한 글) */
 export async function GET(request: NextRequest) {
   try {
     await requireMobileAnyStaff(request);
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** 지시 보내기 — POST { studentId, content, requestId?, draftId? } */
+/** 학생에게 전달 — POST { studentId, content, requestId?, draftId? } */
 export async function POST(request: NextRequest) {
   try {
     const [user, body] = await Promise.all([requireMobileAnyStaff(request), request.json()]);
