@@ -38,6 +38,10 @@
       "schedule": "0 19 * * 0"
     },
     {
+      "path": "/api/cron/mentoring-recording-retention",
+      "schedule": "30 19 * * *"
+    },
+    {
       "path": "/api/cron/report-ai-queue",
       "schedule": "0 17 * * *"
     },

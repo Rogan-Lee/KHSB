@@ -1073,12 +1073,35 @@ model Mentoring {
   feedbackSentAt     DateTime? // 피드백 이메일 발송 시각
   parentReports      ParentReport[]
   photos             Photo[] // KDA/EXTRA/FREE 첨부 사진 (사진관리와 통합)
+  recordingSegments  MentoringRecordingSegment[] // 녹음 (90일 보관)
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
   @@index([studentId, scheduledAt])
   @@index([mentorId, scheduledAt])
   @@index([status, scheduledAt])
+}
+
+// ─── 멘토링 녹음 ───
+// 한 줄 = 녹음 한 구간(3분 안팎). 같은 takeId 가 한 번의 녹음(시작~끝)이다.
+// 음성 파일과 받아쓴 글은 90일 뒤 /api/cron/mentoring-recording-retention 이 지운다.
+model MentoringRecordingSegment {
+  id             String    @id @default(cuid())
+  mentoringId    String
+  mentoring      Mentoring @relation(fields: [mentoringId], references: [id], onDelete: Cascade)
+  takeId         String // 브라우저가 만든 UUID — 한 번의 녹음 묶음
+  seq            Int // 구간 순서 (0부터)
+  url            String // blob 주소 — 브라우저에 내려 주지 않는다 (재생은 서버를 거친다)
+  mimeType       String
+  sizeBytes      Int
+  durationSec    Int
+  transcript     String?   @db.Text // null = 아직 글로 못 옮김 (다시 시도 대상), "" = 말소리 없음
+  recordedById   String
+  recordedByName String
+  createdAt      DateTime  @default(now())
+
+  @@unique([mentoringId, takeId, seq])
+  @@index([createdAt])
 }
 
 model MentorSchedule {

@@ -63,8 +63,10 @@ const nextConfig: NextConfig = {
             value: "max-age=31536000; includeSubDomains",
           },
           {
+            // 마이크는 멘토링 녹음에 쓴다 (우리 사이트 문서만, 끼워 넣은 외부 프레임은 불가).
+            // 이 정책은 문서를 처음 받을 때 정해지고 화면 이동(클라이언트 내비게이션) 때는 안 바뀌므로 경로별로 나눌 수 없다.
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=()",
+            value: "camera=(), microphone=(self), geolocation=()",
           },
           // 기능에 영향 없는 최소 CSP (강제): 클릭재킹·<base> 주입·플러그인 차단.
           { key: "Content-Security-Policy", value: ENFORCED_CSP },
