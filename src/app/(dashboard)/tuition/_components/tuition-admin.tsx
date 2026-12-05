@@ -11,9 +11,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader, StatCard, StatCards } from "@/components/backoffice/ui";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { formatYearMonth, shiftMonth } from "@/lib/online/month";
+import type { TuitionTalkResult } from "@/actions/tuition";
 import type { TuitionAdminData } from "@/lib/tuition/admin-data";
 import { won } from "@/lib/tuition/format";
 import { BillingTab } from "./billing-tab";
+import { BulkTalkDialog } from "./bulk-talk-dialog";
 import { CashReceiptsTab } from "./cash-receipts-tab";
 import { InvoiceDetailDialog } from "./invoice-detail-dialog";
 import { InvoicesTab } from "./invoices-tab";
@@ -22,6 +24,10 @@ import { OnsiteTab } from "./onsite-tab";
 import { OverviewTab } from "./overview-tab";
 import { RefundsTab } from "./refunds-tab";
 import { SettingsTab } from "./settings-tab";
+import { TalkResultDialog } from "./talk-result-dialog";
+
+/** 알림톡을 보낼 후보 — pickedByHand 는 목록에서 직접 고른 경우, onSent 는 발송이 끝난 뒤 할 일(선택 풀기) */
+export type TalkScope = { ids: string[]; label: string; pickedByHand?: boolean; onSent?: () => void };
 
 type Tab = "overview" | "invoices" | "onsite" | "billing" | "refunds" | "cashReceipts" | "settings";
 
@@ -36,6 +42,9 @@ export function TuitionAdmin({ data, fullAccess }: { data: TuitionAdminData; ful
   const [storedTab, setTab] = useStickyState<Tab>("tuition-admin:tab", fullAccess ? "overview" : "invoices");
   const [detailId, setDetailId] = useState<string | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
+  // 알림톡 청구서 보내기 — 청구·수납 탭의 버튼과 청구 일정 탭의 발행 직후가 같은 창을 쓴다
+  const [talkScope, setTalkScope] = useState<TalkScope | null>(null);
+  const [talkResult, setTalkResult] = useState<{ results: TuitionTalkResult[]; requested: number } | null>(null);
 
   // 한눈에 보기·청구 일정·설정은 원장급에게만 탭 자체를 만들지 않는다 (데이터도 내려오지 않는다)
   const tabs: { key: Tab; label: string; badge?: number }[] = [
@@ -59,6 +68,8 @@ export function TuitionAdmin({ data, fullAccess }: { data: TuitionAdminData; ful
     ...data.invoices.filter((row) => row.status === "REQUESTED"),
     ...data.upcomingInvoices.filter((row) => !data.invoices.some((listed) => listed.id === row.id)),
   ];
+  const talkProvider = fullAccess && data.provider?.canNotify ? data.provider : null;
+  const openTalk = talkProvider ? setTalkScope : undefined;
 
   return (
     <div>
@@ -175,8 +186,8 @@ export function TuitionAdmin({ data, fullAccess }: { data: TuitionAdminData; ful
             upcomingInvoices={data.upcomingInvoices}
             ym={ym}
             fullAccess={fullAccess}
-            provider={data.provider}
             onOpenInvoice={setDetailId}
+            onSendTalk={openTalk}
           />
         )}
         {tab === "onsite" && (
@@ -200,6 +211,7 @@ export function TuitionAdmin({ data, fullAccess }: { data: TuitionAdminData; ful
             autoIssueLeadDays={data.setting.autoIssueLeadDays}
             prepayMonths={data.setting.pricing.prepayMonths}
             onOpenInvoice={setDetailId}
+            onIssued={openTalk && ((ids) => openTalk({ ids, label: "방금 발행한 청구서" }))}
           />
         )}
         {tab === "refunds" && <RefundsTab refunds={data.refunds} onOpenInvoice={setDetailId} />}
@@ -229,6 +241,29 @@ export function TuitionAdmin({ data, fullAccess }: { data: TuitionAdminData; ful
           dueDays={data.setting.dueDays}
           prepayMonths={data.setting.pricing.prepayMonths}
           onClose={() => setIssueOpen(false)}
+        />
+      )}
+
+      {talkScope && talkProvider && (
+        <BulkTalkDialog
+          rows={openInvoices.filter((row) => talkScope.ids.includes(row.id))}
+          scopeLabel={talkScope.label}
+          pickedByHand={talkScope.pickedByHand ?? false}
+          provider={talkProvider}
+          onClose={() => setTalkScope(null)}
+          onDone={(results, requested) => {
+            talkScope.onSent?.();
+            setTalkScope(null);
+            setTalkResult({ results, requested });
+          }}
+        />
+      )}
+
+      {talkResult && (
+        <TalkResultDialog
+          results={talkResult.results}
+          requestedCount={talkResult.requested}
+          onClose={() => setTalkResult(null)}
         />
       )}
 

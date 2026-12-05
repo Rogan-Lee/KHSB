@@ -5,6 +5,7 @@ import type {
   DevicePlatform,
   PushNotificationCategory,
 } from "@/generated/prisma";
+import { familyNoticeText, type FamilyNotice } from "@/lib/family-notice";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
 import { onDutyStaffIds } from "@/lib/staff-on-duty";
@@ -576,12 +577,13 @@ export function runAfterResponse(task: () => Promise<unknown>) {
 }
 
 /**
- * 같은 사건을 가족 톡방에도 자동 알림으로 남긴다 (앱 알림은 위 학부모 푸시 하나만).
+ * 같은 사건을 가족 톡방에도 원장 이름의 안내로 남긴다 (앱 알림은 위 학부모 푸시 하나만).
+ * 방에서는 원장이 직접 쓴 글처럼 보이므로 문구는 "~했습니다" 로 쓴다.
  * family-chat.ts 가 이 파일의 sendMobilePush 를 쓰므로 순환 import 를 피해 실행할 때 불러온다.
  */
-async function postToFamilyChat(studentId: string, content: string) {
+async function postToFamilyChat(studentId: string, notice: FamilyNotice) {
   const { postFamilySystemMessage } = await import("@/lib/family-chat");
-  await postFamilySystemMessage(studentId, content);
+  await postFamilySystemMessage(studentId, familyNoticeText(notice));
 }
 
 async function studentName(studentId: string) {
@@ -603,11 +605,12 @@ function kstHhmm(value: Date) {
 
 export type ParentAttendanceEvent = "CHECK_IN" | "OUTING" | "RETURN" | "CHECK_OUT";
 
-const ATTENDANCE_COPY: Record<ParentAttendanceEvent, { title: string; verb: string }> = {
-  CHECK_IN: { title: "입실 알림", verb: "입실했어요" },
-  OUTING: { title: "외출 알림", verb: "외출했어요" },
-  RETURN: { title: "복귀 알림", verb: "복귀했어요" },
-  CHECK_OUT: { title: "퇴실 알림", verb: "퇴실했어요" },
+// title·verb = 학부모 푸시, word = 가족 톡방 안내("입실 안내", "입실했습니다")
+const ATTENDANCE_COPY: Record<ParentAttendanceEvent, { title: string; verb: string; word: string }> = {
+  CHECK_IN: { title: "입실 알림", verb: "입실했어요", word: "입실" },
+  OUTING: { title: "외출 알림", verb: "외출했어요", word: "외출" },
+  RETURN: { title: "복귀 알림", verb: "복귀했어요", word: "복귀" },
+  CHECK_OUT: { title: "퇴실 알림", verb: "퇴실했어요", word: "퇴실" },
 };
 
 // 기록 시각이 지금과 이만큼 넘게 떨어져 있으면(지난 기록 정정) 알리지 않는다.
@@ -624,13 +627,16 @@ export function queueParentAttendancePush(
     const name = await studentName(studentId);
     if (!name) return;
     const copy = ATTENDANCE_COPY[event];
-    const body = `${name} 학생이 ${kstHhmm(at)}에 ${copy.verb}.`;
     await notifyParentsOfStudent(studentId, {
       title: copy.title,
-      body,
+      body: `${name} 학생이 ${kstHhmm(at)}에 ${copy.verb}.`,
       data: { url: PARENT_PUSH_ROUTES.home, kind: "attendance", event },
     });
-    await postToFamilyChat(studentId, body);
+    await postToFamilyChat(studentId, {
+      title: `${copy.word} 안내`,
+      body: `${name} 학생이 ${copy.word}했습니다.`,
+      rows: [["시각", kstHhmm(at)]],
+    });
   });
 }
 
@@ -650,25 +656,51 @@ export function queueParentAttendanceTransitionPush(
   }
 }
 
-/** 학부모에게 보이는(visibleInReport) 벌점이 새로 기록됐을 때 (상점은 알리지 않음) */
-export function queueParentDemeritPush(record: {
+/**
+ * 학부모에게 보이는(visibleInReport) 상벌점이 새로 기록됐을 때.
+ * 가족 톡방에는 상점·벌점 모두 남기고, 학부모 푸시는 벌점만 보낸다.
+ */
+export function queueParentMeritNotice(record: {
   studentId: string;
   type: string;
   points: number;
   reason: string;
   visibleInReport?: boolean;
 }) {
-  if (record.type !== "DEMERIT" || record.visibleInReport === false) return;
+  if (record.visibleInReport === false) return;
   runAfterResponse(async () => {
     const name = await studentName(record.studentId);
     if (!name) return;
+    const demerit = record.type === "DEMERIT";
     const reason = record.reason.trim();
-    const shortReason = reason.length > 40 ? `${reason.slice(0, 40)}…` : reason;
-    await notifyParentsOfStudent(record.studentId, {
-      title: "벌점 안내",
-      body: `${name} 학생에게 벌점 ${record.points}점이 기록됐어요.${shortReason ? ` 사유: ${shortReason}` : ""}`,
-      data: { url: PARENT_PUSH_ROUTES.home, kind: "demerit" },
+    if (demerit) {
+      const shortReason = reason.length > 40 ? `${reason.slice(0, 40)}…` : reason;
+      await notifyParentsOfStudent(record.studentId, {
+        title: "벌점 안내",
+        body: `${name} 학생에게 벌점 ${record.points}점이 기록됐어요.${shortReason ? ` 사유: ${shortReason}` : ""}`,
+        data: { url: PARENT_PUSH_ROUTES.home, kind: "demerit" },
+      });
+    }
+    const label = demerit ? "벌점" : "상점";
+    await postToFamilyChat(record.studentId, {
+      title: `${label} 안내`,
+      body: `${name} 학생에게 ${label}을 부여했습니다.`,
+      rows: [
+        ["점수", `${record.points}점`],
+        ["사유", reason],
+      ],
     });
+  });
+}
+
+/**
+ * 신청 처리 결과 등을 가족 톡방에 원장 이름으로 남긴다 (응답 뒤, 앱 알림 없음).
+ * write 는 학생 이름을 받아 안내를 만든다.
+ */
+export function queueFamilyChatNote(studentId: string, write: (studentName: string) => FamilyNotice) {
+  runAfterResponse(async () => {
+    const name = await studentName(studentId);
+    if (name) await postToFamilyChat(studentId, write(name));
   });
 }
 
@@ -695,7 +727,10 @@ async function sendParentReportPush(studentId: string, kind: ParentReportKind) {
     body: `${name} 학생의 ${REPORT_LABEL[kind]}가 도착했어요. 지금 확인해 보세요.`,
     data: { url: PARENT_PUSH_ROUTES.reports, kind: "report", reportKind: kind },
   });
-  await postToFamilyChat(studentId, `${REPORT_LABEL[kind]}가 도착했어요. 학부모 앱 리포트 탭에서 볼 수 있어요.`);
+  await postToFamilyChat(studentId, {
+    title: REPORT_LABEL[kind],
+    body: `${name} 학생의 ${REPORT_LABEL[kind]}를 보냈습니다.\n학부모 앱 리포트 탭에서 볼 수 있습니다.`,
+  });
 }
 
 /** 새 리포트 발송 알림 (월간 리포트 발송·온라인 리포트 발송 등, 학생 ID 기준) */

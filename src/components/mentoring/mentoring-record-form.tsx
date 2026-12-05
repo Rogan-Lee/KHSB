@@ -19,6 +19,8 @@ import { useRouter } from "next/navigation";
 import { Mail, CheckCircle2, ChevronDown, History, Link2 } from "lucide-react";
 import { ParentReportDialog } from "./parent-report-dialog";
 import { MentoringPhotoUploader } from "./mentoring-photo-uploader";
+import { MentoringRecorder } from "./mentoring-recorder";
+import { mergeDraft, type RecordingTake } from "@/lib/mentoring-recording";
 import { useDraft } from "@/hooks/use-draft";
 import { FormField } from "@/components/backoffice/ui";
 import { cn } from "@/lib/utils";
@@ -43,6 +45,10 @@ interface Props {
   previousMentoring?: PreviousMentoring | null;
   photos?: Photo[];
   backUrl?: string;
+  /** 이 사람이 들을 수 있는 녹음 */
+  recordings?: RecordingTake[];
+  viewerId: string;
+  canDeleteAnyRecording?: boolean;
 }
 
 type MentoringDraft = {
@@ -55,10 +61,14 @@ type MentoringDraft = {
   actualEndTime: string;
 };
 
+function nowHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+
 function NowButton({ onSet, label }: { onSet: (t: string) => void; label: string }) {
   function handleClick() {
-    const now = new Date();
-    onSet(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+    onSet(nowHHMM());
   }
   return (
     <Button type="button" variant="link" onClick={handleClick} aria-label={`${label}을 지금 시각으로`} className="t3-medium">
@@ -149,10 +159,15 @@ function FormGroup({ title, description, children }: { title: string; descriptio
   );
 }
 
-export function MentoringRecordForm({ mentoring, studentName, parentEmail, previousMentoring, photos = [], backUrl }: Props) {
+export function MentoringRecordForm({
+  mentoring, studentName, parentEmail, previousMentoring, photos = [], backUrl,
+  recordings = [], viewerId, canDeleteAnyRecording = false,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  // 녹음 중·올리는 중에는 저장(화면 이동)을 잠근다 — 화면을 떠나면 녹음이 끊긴다
+  const [recorderBusy, setRecorderBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
   const [draft, setDraft, clearDraft] = useDraft<MentoringDraft>(
@@ -300,6 +315,21 @@ export function MentoringRecordForm({ mentoring, studentName, parentEmail, previ
           </div>
         </FormGroup>
 
+        {/* 녹음 → 받아쓴 글로 아래 칸 초안을 채운다 */}
+        <FormGroup title="멘토링 녹음">
+          <MentoringRecorder
+            mentoringId={mentoring.id}
+            takes={recordings}
+            viewerId={viewerId}
+            canDeleteAny={canDeleteAnyRecording}
+            onBusyChange={setRecorderBusy}
+            onDraft={(recordingDraft) => setDraft((d) => mergeDraft(d, recordingDraft))}
+            // 시각을 비워 뒀다면 녹음 시작·끝 시각으로 채운다
+            onRecordingStart={() => setDraft((d) => (d.actualStartTime ? d : { ...d, actualStartTime: nowHHMM() }))}
+            onRecordingEnd={() => setDraft((d) => (d.actualEndTime ? d : { ...d, actualEndTime: nowHHMM() }))}
+          />
+        </FormGroup>
+
         {/* 피드백 내용 */}
         <FormGroup title="멘토링 내용" description="저장하기 전까지 작성 중인 내용은 이 탭에 임시로 보관돼요">
           {/* hidden inputs for MarkdownEditor fields */}
@@ -325,7 +355,9 @@ export function MentoringRecordForm({ mentoring, studentName, parentEmail, previ
           <MentoringPhotoUploader mentoringId={mentoring.id} existing={photos} />
         </FormGroup>
 
-        {/* 하단 버튼 — 스크롤해도 보이도록 고정 */}
+        {/* 하단 버튼 — 스크롤해도 보이도록 고정.
+            키보드가 열렸을 때는 따로 따라 올리지 않는다(긴 폼): 안드로이드는 화면이 줄어 키보드 위에 붙고,
+            iOS 는 키보드 뒤에 가려졌다가 닫으면 다시 보인다. */}
         <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-col-reverse gap-x3 rounded-b-r4 border-t border-stroke-neutral-muted bg-bg-layer-default px-x5 py-x3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-x2">
             <Button
@@ -350,15 +382,18 @@ export function MentoringRecordForm({ mentoring, studentName, parentEmail, previ
             )}
           </div>
 
-          <div className="flex items-center gap-x2 [&>*]:flex-1 sm:[&>*]:flex-none">
-            <Button type="submit" variant="outline" disabled={isPending}>
+          <div className="flex flex-wrap items-center gap-x2 [&>button]:flex-1 sm:[&>button]:flex-none">
+            {recorderBusy && (
+              <span className="w-full t3-regular text-fg-neutral-subtle sm:w-auto">녹음을 끝내면 저장할 수 있어요</span>
+            )}
+            <Button type="submit" variant="outline" disabled={isPending || recorderBusy}>
               {isPending ? "저장 중…" : "저장"}
             </Button>
             {/* 예정 상태에선 완료 처리가, 그 외엔 리포트 생성이 이 바의 주 버튼 */}
             <Button
               type="button"
               variant={mentoring.status === "SCHEDULED" ? "outline" : "default"}
-              disabled={isPending}
+              disabled={isPending || recorderBusy}
               onClick={handleOpenReport}
               title="작성한 내용을 저장한 뒤 학부모 리포트를 만들어요"
             >
@@ -368,7 +403,7 @@ export function MentoringRecordForm({ mentoring, studentName, parentEmail, previ
             {mentoring.status === "SCHEDULED" && (
               <Button
                 type="button"
-                disabled={isPending}
+                disabled={isPending || recorderBusy}
                 onClick={handleComplete}
               >
                 <CheckCircle2 />

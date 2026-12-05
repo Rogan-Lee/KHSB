@@ -14,8 +14,8 @@ import { useMobileQuery } from '@/lib/mobile-api';
 import { InstructionField, InstructionItem } from './ui';
 
 /**
- * 학생 한 명의 보낸 지시 — 학생 프로필(compose: 바로 지시 쓰기)과 멘토링 상세(읽기 전용)가 같이 쓴다.
- * 감싸는 카드·제목은 쓰는 쪽이 정한다.
+ * 학생 한 명의 보낸 지시 — 학생 프로필(compose: 바로 지시 쓰기)과 멘토링 상세(목록만)가 같이 쓴다.
+ * 결과 남기기·학부모 답장은 두 곳 모두에서 된다. 감싸는 카드·제목은 쓰는 쪽이 정한다.
  */
 export function StudentInstructions({
   studentId,
@@ -101,7 +101,7 @@ export function StudentInstructions({
           {visible.map((it, i) => (
             <Fragment key={it.id}>
               {i > 0 ? <Divider /> : null}
-              <InstructionItem item={it} />
+              <InstructionItem item={it} onChanged={() => void refresh()} />
             </Fragment>
           ))}
           {items.length > visible.length ? (

@@ -18,6 +18,7 @@ import {
   MessageCircle,
   MessageCircleHeart,
   MessageSquare,
+  MessageSquareReply,
   NotebookText,
   Podcast,
   Receipt,
@@ -27,6 +28,7 @@ import {
   ShieldBan,
   Smartphone,
   Star,
+  Target,
   TrendingUp,
   UserCog,
   UserPlus,
@@ -137,6 +139,8 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/family-chat", label: "가족 톡방", icon: MessageCircleHeart },
+      // 시설 안내·AI 답변 설정 — 원장급만 (페이지 가드·저장 액션과 같음)
+      { href: "/inquiry-reply", label: "문의 자동 답변", icon: MessageSquareReply, show: isFullAccess },
       { href: "/messages", label: "카카오 발송", icon: MessageCircle, feature: "kakao-messages" },
     ],
   },
@@ -167,6 +171,17 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/consultations", label: "면담 관리", icon: FileText, feature: "consultations" },
+      {
+        href: "/admission",
+        label: "입시 진단",
+        icon: Target,
+        // 입시 자료·진단서는 원장급만 (src/actions/admission.ts 의 staff() 와 같음)
+        show: isFullAccess,
+        tabs: [
+          { href: "/admission", label: "진단서" },
+          { href: "/admission/materials", label: "입시 자료" },
+        ],
+      },
       {
         href: "/assignments",
         label: "과제",

@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
+  ClipboardCheck,
   Coins,
   GraduationCap,
   ListChecks,
@@ -170,6 +171,7 @@ export function ParentShell({ children }: { children: ReactNode }) {
     { key: 'schedule', label: '등원 스케줄', icon: CalendarClock, href: '/(parent)/schedule' as Href },
     { key: 'requests', label: '쪽잠·네트워크 신청', icon: Moon, href: '/(parent)/requests' as Href },
     { key: 'exams', label: '모의고사 신청', icon: GraduationCap, href: '/(parent)/exams' as Href },
+    { key: 'guidance', label: '지도 요청', icon: ClipboardCheck, href: '/(parent)/guidance' as Href },
     { key: 'inquiries', label: '원장님께 문의', icon: MessageSquareText, href: '/(parent)/inquiries' as Href },
     { key: 'notices', label: '공지사항', icon: Megaphone, href: '/(parent)/notices' as Href },
   ];

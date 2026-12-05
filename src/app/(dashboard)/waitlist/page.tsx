@@ -7,6 +7,7 @@ import { normalizeDigits } from "@/lib/token-auth";
 import { ShareApplyButton, WaitlistAdmin } from "@/components/waitlist/waitlist-admin";
 import { PageHeader } from "@/components/backoffice/ui";
 import { NOT_DEMO } from "@/lib/student-filters";
+import { getInquiryAiSettings } from "@/lib/inquiry-reply-ai";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function WaitlistAdminPage() {
   if (!session?.user) redirect("/sign-in");
   if (!isStaff(session.user.role)) redirect("/");
 
-  const [seenSince, branches, entries, grouped, students, prospectConsultations] = await Promise.all([
+  const [seenSince, branches, entries, grouped, students, prospectConsultations, inquiryAi] = await Promise.all([
     // 사이드바 "새 신청" 숫자를 이 직원 기준으로 비운다. 직전에 본 시각은 목록의 "새" 표시 기준
     markSeen("waitlist", session.user.id),
     prisma.branch.findMany({
@@ -48,6 +49,7 @@ export default async function WaitlistAdminPage() {
       select: { id: true, prospectPhone: true, scheduledAt: true, actualDate: true, status: true },
       orderBy: { createdAt: "asc" },
     }),
+    getInquiryAiSettings(),
   ]);
 
   const consultationsByPhone = new Map<string, { id: string; at: string | null; status: string }[]>();
@@ -97,6 +99,7 @@ export default async function WaitlistAdminPage() {
       <WaitlistAdmin
         seenSince={seenSince.toISOString()}
         now={new Date().toISOString()}
+        aiEnabled={inquiryAi.enabled}
         branches={branches.map((b) => ({
           id: b.id,
           name: b.name,

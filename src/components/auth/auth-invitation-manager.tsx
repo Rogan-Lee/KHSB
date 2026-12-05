@@ -19,7 +19,7 @@ import { toast } from "sonner";
 
 import {
   createAuthInvitationsBulk,
-  createParentAuthInvitation,
+  createParentAuthInvitations,
   revokeAuthInvitation,
   sendPasswordResetForAccount,
 } from "@/actions/auth-invitations";
@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { BulkInvitationResult } from "@/lib/auth-invitations";
+import { groupStudentsByParentPhone } from "@/lib/parent-invite";
 import { cn } from "@/lib/utils";
 
 type StaffOption = {
@@ -253,8 +254,8 @@ export function AuthInvitationManager({
                 pending={isPending}
                 startTransition={startTransition}
                 students={parentStudents}
-                onIssued={(row) => {
-                  setResults([row]);
+                onIssued={(rows) => {
+                  setResults(rows);
                   router.refresh();
                 }}
               />
@@ -590,7 +591,7 @@ function ParentInvitePanel({
   startTransition,
   students,
 }: {
-  onIssued: (row: BulkInvitationResult) => void;
+  onIssued: (rows: BulkInvitationResult[]) => void;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
   students: ParentStudentOption[];
@@ -607,10 +608,11 @@ function ParentInvitePanel({
     );
   }, [query, students]);
 
-  const selectedPhone = useMemo(() => {
-    const first = students.find((s) => selected.has(s.id));
-    return first?.parentPhone ?? "";
-  }, [selected, students]);
+  // 발급될 링크 수 — 학부모 전화번호가 같은 학생(형제·자매)은 링크 하나 (서버와 같은 함수)
+  const linkCount = useMemo(
+    () => groupStudentsByParentPhone(students.filter((s) => selected.has(s.id))).length,
+    [selected, students],
+  );
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -630,19 +632,24 @@ function ParentInvitePanel({
 
     startTransition(async () => {
       try {
-        const issued = await createParentAuthInvitation({
+        const issued = await createParentAuthInvitations({
           studentIds: ids,
           relation: relation.trim() || undefined,
         });
-        onIssued({
-          expiresAt: issued.expiresAt,
-          id: ids[0],
-          name: `${issued.name} (${issued.parentPhone})`,
-          ok: true,
-          url: issued.url,
-        });
-        setSelected(new Set());
-        toast.success("학부모 초대 링크를 발급했습니다");
+        onIssued(issued);
+
+        const ok = issued.filter((row) => row.ok).length;
+        const failed = issued.length - ok;
+        if (ok > 0) {
+          setSelected(new Set());
+          toast.success(
+            failed > 0
+              ? `${ok}건 발급 · ${failed}건 실패`
+              : `학부모 초대 링크 ${ok}건을 발급했습니다`,
+          );
+        } else {
+          toast.error("초대 링크를 발급하지 못했습니다");
+        }
       } catch (error) {
         toast.error(
           error instanceof Error
@@ -656,8 +663,8 @@ function ParentInvitePanel({
   return (
     <div className="flex flex-col gap-x3">
       <p className="t4-regular text-fg-neutral-subtle">
-        자녀 학생을 골라 학부모용 초대 링크를 만들어요. 형제·자매를 함께 고르면 한 계정에 연결돼요.
-        링크는 학생의 학부모 전화번호로 전달하세요.
+        학생을 여러 명 고르면 학생마다 학부모용 초대 링크가 하나씩 나와요. 학부모 전화번호가 같은
+        형제·자매만 링크 하나로 묶여 한 계정에 연결돼요. 링크는 각 학생의 학부모 전화번호로 전달하세요.
       </p>
 
       <SearchField
@@ -685,19 +692,23 @@ function ParentInvitePanel({
       </div>
 
       <div className="grid grid-cols-1 gap-x3 sm:grid-cols-2">
-        <FormField label="관계" htmlFor="parent-relation" hint="선택 입력 · 예: 모, 부">
+        <FormField label="관계" htmlFor="parent-relation" hint="선택 입력 · 예: 모, 부 · 함께 발급하는 링크에 똑같이 들어가요">
           <Input
             id="parent-relation"
             type="text"
+            autoComplete="off"
+            enterKeyHint="done"
             placeholder="예: 모"
             value={relation}
             onChange={(e) => setRelation(e.target.value)}
           />
         </FormField>
         <div className="flex flex-col justify-end gap-x2 sm:items-end">
-          {selectedPhone ? (
+          {selected.size > 0 ? (
             <p className="t3-regular text-fg-neutral-subtle">
-              전달할 학부모 전화번호 <span className="t3-medium tabular-nums text-fg-neutral">{selectedPhone}</span>
+              학생 <span className="t3-medium tabular-nums text-fg-neutral">{selected.size}</span>명 · 링크{" "}
+              <span className="t3-medium tabular-nums text-fg-neutral">{linkCount}</span>개
+              {linkCount < selected.size ? " (형제·자매는 하나로)" : ""}
             </p>
           ) : null}
           <Button
@@ -707,8 +718,8 @@ function ParentInvitePanel({
             {pending
               ? "발급 중…"
               : selected.size > 0
-                ? `자녀 ${selected.size}명 학부모 초대 발급`
-                : "학부모 초대 발급"}
+                ? `학부모 초대 링크 ${linkCount}개 발급`
+                : "학부모 초대 링크 발급"}
           </Button>
         </div>
       </div>
@@ -748,7 +759,7 @@ function ResultsPanel({ results }: { results: BulkInvitationResult[] }) {
       <ul className="flex flex-col border-t border-stroke-neutral-muted py-x1">
         {ok.map((row) => (
           <li key={row.id} className="flex items-center gap-x3 px-x5 py-x2">
-            <span className="w-28 shrink-0 truncate t4-medium text-fg-neutral">
+            <span className="w-28 shrink-0 truncate t4-medium text-fg-neutral sm:w-64" title={row.name}>
               {row.name}
             </span>
             <span className="min-w-0 flex-1 truncate t3-regular text-fg-neutral-subtle">

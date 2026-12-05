@@ -3,7 +3,7 @@ import type { VocabDeferral, VocabDeferralInput } from '@/lib/api/student-learni
 import type { NetworkRequestKind, RequestStatus } from '@/lib/api/student-life';
 import { mutateMobileApi } from '@/lib/mobile-api';
 
-// 학부모 신청·소통 — 도시락 · 등원 스케줄 · 모의고사 신청 · 원장님께 문의 · 공지사항 · 전체 탭 요약.
+// 학부모 신청·소통 — 도시락 · 등원 스케줄 · 모의고사 신청 · 원장님께 문의 · 지도 요청 · 공지사항 · 전체 탭 요약.
 // 서버: src/lib/mobile-parent-{services,lunch,schedule,exams,inquiries,notices}.ts
 // 모든 자녀 단위 요청은 studentId 를 싣고, 서버가 ParentLink 로 검증한다.
 
@@ -17,6 +17,8 @@ export const parentServicePaths = {
   schedule: (studentId: string) => `${BASE}/schedule${q(studentId)}`,
   exams: (studentId: string) => `${BASE}/exam-applications${q(studentId)}`,
   inquiries: (studentId: string) => `${BASE}/inquiries${q(studentId)}`,
+  /** 지도 요청만 — 문의와 같은 API 에 kind=GUIDE */
+  guidance: (studentId: string) => `${BASE}/inquiries${q(studentId)}&kind=GUIDE`,
   notices: (studentId: string) => `${BASE}/notices${q(studentId)}`,
   vocabDeferrals: (studentId: string) => `${BASE}/vocab/deferrals${q(studentId)}`,
   requests: (studentId: string) => `${BASE}/requests${q(studentId)}`,
@@ -160,11 +162,14 @@ export function cancelExam(studentId: string, sessionId: string) {
   return mutateMobileApi<{ ok: true }>(`${BASE}/exam-applications/${sessionId}${q(studentId)}`, 'DELETE');
 }
 
-// ─── 원장님께 문의 ───────────────────────────────────────────────────
+// ─── 원장님께 문의 · 지도 요청 ────────────────────────────────────────
 
-export type InquiryKind = 'CONSULT' | 'ATTENDANCE' | 'STUDY' | 'ETC';
+/** GUIDE = 지도 요청 — 문의와 같은 API 를 쓰지만 화면은 따로다 (/(parent)/guidance) */
+export type InquiryKind = 'CONSULT' | 'ATTENDANCE' | 'STUDY' | 'ETC' | 'GUIDE';
+/** 문의 작성 폼에서 고르는 종류 — 지도 요청은 전용 화면에서 보내므로 칩에 없다 */
+export type InquiryFormKind = Exclude<InquiryKind, 'GUIDE'>;
 
-export const INQUIRY_KIND_OPTIONS: { value: InquiryKind; label: string }[] = [
+export const INQUIRY_KIND_OPTIONS: { value: InquiryFormKind; label: string }[] = [
   { value: 'CONSULT', label: '상담 요청' },
   { value: 'ATTENDANCE', label: '출결' },
   { value: 'STUDY', label: '학습' },
@@ -179,8 +184,19 @@ export type ParentInquiry = {
   createdAt: string;
   checked: boolean;
   checkedAt: string | null;
+  /** 운영진이 대신 등록한 요청이면 받은 경로("카카오톡"·"문자"·"전화"), 앱에서 직접 쓴 글은 null (구버전 서버는 필드가 없다) */
+  channel?: string | null;
   /** 이 문의로 학생에게 전달한 지시 (구버전 서버는 필드가 없다) */
-  instructions?: { content: string; sentAt: string; ackedAt: string | null }[];
+  instructions?: {
+    content: string;
+    sentAt: string;
+    /** 학생이 [확인했어요]를 누른 시각 */
+    ackedAt: string | null;
+    /** 전달한 뒤 운영진이 남긴 경과 (구버전 서버는 필드가 없다) */
+    result?: { note: string; at: string | null } | null;
+  }[];
+  /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (구버전 서버는 필드가 없다) */
+  reply?: { content: string; repliedAt: string | null; by: string } | null;
 };
 
 export type ParentInquiriesResponse = { studentName: string; items: ParentInquiry[] };

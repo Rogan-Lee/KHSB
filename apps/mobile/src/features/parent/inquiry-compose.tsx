@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Chip, ChipGroup, Section, space, Text, TextField, toast } from '@/design';
-import { INQUIRY_KIND_OPTIONS, sendInquiry, type InquiryKind } from '@/lib/api/parent-services';
+import { INQUIRY_KIND_OPTIONS, sendInquiry, type InquiryFormKind } from '@/lib/api/parent-services';
 
-const PLACEHOLDER: Record<InquiryKind, string> = {
+const PLACEHOLDER: Record<InquiryFormKind, string> = {
   CONSULT: '상담 받고 싶은 내용과 편한 요일·시간대를 알려 주세요.',
   ATTENDANCE: '예: 내일은 병원 진료로 오후 3시에 등원해요.',
   STUDY: '예: 요즘 수학 공부 방법이 궁금해요.',
@@ -25,7 +25,7 @@ export function InquiryCompose({
   studentName: string;
   onSent: () => void;
 }) {
-  const [kind, setKind] = useState<InquiryKind>('CONSULT');
+  const [kind, setKind] = useState<InquiryFormKind>('CONSULT');
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
   const ready = content.trim().length >= MIN_LENGTH;

@@ -11,7 +11,7 @@ import {
   meritUpdateSchema,
   updateMeritRecord,
 } from "@/lib/merit-demerit-core";
-import { queueParentDemeritPush } from "@/lib/mobile-push";
+import { queueParentMeritNotice } from "@/lib/mobile-push";
 import { NOT_DEMO } from "@/lib/student-filters";
 
 export async function createMeritDemerit(formData: FormData) {
@@ -24,8 +24,8 @@ export async function createMeritDemerit(formData: FormData) {
   const data = meritSchema.parse(raw);
 
   const created = await createMeritRecord(data, session.user.id);
-  // 학부모 앱 벌점 알림 — 학부모에게 보이는(visibleInReport) 벌점만, fire-and-forget
-  queueParentDemeritPush(created);
+  // 학부모에게 보이는(visibleInReport) 기록만 — 가족 톡방 안내(상점·벌점) + 학부모 푸시(벌점), fire-and-forget
+  queueParentMeritNotice(created);
 
   revalidatePath("/merit-demerit");
   revalidatePath(`/students/${data.studentId}`);
