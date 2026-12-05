@@ -234,6 +234,11 @@ function EnrollmentTab({ students, enrollments }: { students: StudentBasic[]; en
   );
 }
 
+// 성적 이력은 처음 30행만 그리고 "더 보기"로 30행씩 늘린다
+const SCORE_STEP = 30;
+// 페이지(vocab-test/page.tsx)가 성적을 최근 200건까지만 불러온다 — 그 take 와 같은 값
+const SCORE_LOAD_LIMIT = 200;
+
 // ── 성적 입력/이력 탭 ──
 function ScoresTab({ enrollments, scores }: {
   enrollments: { studentId: string; student: { id: string; name: string; grade: string } }[];
@@ -244,7 +249,9 @@ function ScoresTab({ enrollments, scores }: {
   const [studentFilter, setStudentFilter] = useStickyState<string>("vocab-scores:student", "ALL");
   const [studentQuery, setStudentQuery] = useState("");
   const [comboOpen, setComboOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(SCORE_STEP);
   const { confirm, dialog } = useConfirmDialog();
+  const capped = scores.length >= SCORE_LOAD_LIMIT;
 
   const studentNames = [...new Map(scores.map((s) => [s.student.id, s.student])).values()]
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
@@ -393,7 +400,21 @@ function ScoresTab({ enrollments, scores }: {
           </div>
         </Toolbar>
 
-        <TableCard>
+        <TableCard
+          footer={
+            filteredScores.length > visibleCount ? (
+              <>
+                <span className="t3-regular tabular-nums text-fg-neutral-subtle">
+                  {filteredScores.length}건 중 {visibleCount}건
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => setVisibleCount((n) => n + SCORE_STEP)}>
+                  <ChevronDown />
+                  더 보기
+                </Button>
+              </>
+            ) : undefined
+          }
+        >
           <Table>
             <TableHeader>
               <TableRow>
@@ -414,11 +435,17 @@ function ScoresTab({ enrollments, scores }: {
                       compact
                       icon={NotebookPen}
                       title={studentFilter === "ALL" ? "아직 성적 이력이 없어요" : "이 학생의 성적 이력이 없어요"}
-                      description={studentFilter === "ALL" ? "위의 성적 입력에서 첫 성적을 넣어 보세요." : undefined}
+                      description={
+                        studentFilter === "ALL"
+                          ? "위의 성적 입력에서 첫 성적을 넣어 보세요."
+                          : capped
+                            ? `최근 ${SCORE_LOAD_LIMIT}건 안에는 없어요.`
+                            : undefined
+                      }
                     />
                   </TableCell>
                 </TableRow>
-              ) : filteredScores.map((s) => (
+              ) : filteredScores.slice(0, visibleCount).map((s) => (
                 <TableRow key={s.id}>
                   <TableCell className="whitespace-nowrap text-fg-neutral-muted">{formatDate(s.testDate)}</TableCell>
                   <TableCell className="t4-medium">{s.student.name}</TableCell>
@@ -427,7 +454,14 @@ function ScoresTab({ enrollments, scores }: {
                   <TableCell className="text-right">
                     <StatusBadge tone={scoreTone(s.score)}>{s.score}%</StatusBadge>
                   </TableCell>
-                  <TableCell className="text-fg-neutral-muted">{s.notes || "—"}</TableCell>
+                  <TableCell className="text-fg-neutral-muted">
+                    {/* 메모는 두 줄까지 — 전체는 마우스를 올리면 보인다 */}
+                    {s.notes ? (
+                      <p className="line-clamp-2 min-w-40 max-w-64" title={s.notes}>{s.notes}</p>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
                   <TableCell>
                     <button
                       type="button"
@@ -443,6 +477,11 @@ function ScoresTab({ enrollments, scores }: {
             </TableBody>
           </Table>
         </TableCard>
+        {capped && (
+          <p className="mt-x2 t3-regular text-fg-neutral-subtle">
+            최근 {SCORE_LOAD_LIMIT}건까지만 보여요. 학생으로 걸러도 이 {SCORE_LOAD_LIMIT}건 안에서만 찾아요.
+          </p>
+        )}
       </Section>
       {dialog}
     </div>

@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   GraduationCap,
   Headset,
+  ListChecks,
   LogOut,
   Megaphone,
   MessageSquareText,
@@ -62,6 +63,7 @@ const ROUTES = {
   parking: '/(parent)/parking' as Href,
   lunch: '/(parent)/lunch' as Href,
   schedule: '/(parent)/schedule' as Href,
+  planner: '/(parent)/planner' as Href,
   exams: '/(parent)/exams' as Href,
   vocabDeferral: '/(parent)/vocab-deferral' as Href,
   inquiries: '/(parent)/inquiries' as Href,
@@ -153,6 +155,13 @@ export default function ParentMenuScreen() {
           승인 필요
         </Badge>
       ) : undefined,
+    },
+    {
+      href: ROUTES.planner,
+      label: '공부 계획',
+      description: '자녀가 쓴 날짜별 계획과 완료 여부',
+      icon: ListChecks,
+      tone: 'brand',
     },
     {
       href: ROUTES.requests,

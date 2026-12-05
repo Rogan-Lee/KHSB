@@ -165,6 +165,7 @@ export function ParentShell({ children }: { children: ReactNode }) {
   };
   const shortcuts: SideNavItem[] = [
     { key: 'attendance', label: '출결', icon: CalendarCheck, href: '/(parent)/attendance' as Href },
+    { key: 'planner', label: '공부 계획', icon: ListChecks, href: '/(parent)/planner' as Href },
     { key: 'tuition', label: '수강료', icon: Receipt, href: '/(parent)/tuition' as Href, badge: badges.tuition ?? 0 },
     { key: 'lunch', label: '점심 도시락', icon: Utensils, href: '/(parent)/lunch' as Href },
     { key: 'schedule', label: '등원 스케줄', icon: CalendarClock, href: '/(parent)/schedule' as Href },

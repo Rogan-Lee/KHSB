@@ -44,6 +44,8 @@ export type StudentHomeResponse = {
   seasonal: { lunchOpen: boolean; examOpenCount: number };
   contentCount: number;
   badges: StudentBadges;
+  /** 오늘(KST) 교시표 — 서버가 아직 안 주는 버전이면 없다 */
+  schedule?: { date: string; periods: { no: number; start: string; end: string }[] };
 };
 
 // ─── 상태 라벨·톤 — 웹 src/components/portal/status.ts 와 동일 ───

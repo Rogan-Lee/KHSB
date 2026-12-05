@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { isStaff, isFullAccess } from "@/lib/roles";
+import { compareOpenTodos } from "@/lib/todo-order";
 import type { Prisma } from "@/generated/prisma/client";
 
 export type TodoRoleFilter = "MENTOR" | "STAFF" | "ALL";
@@ -55,19 +56,14 @@ function todoScopeWhere(user: { id: string; role?: string | null }): Prisma.Todo
 // 정렬 순서:
 //   1) category === "루틴" 인 행을 최상단으로 핀 (Sprint 6 PR 6.2)
 //   2) 미완료 → 완료
-//   3) 우선순위: URGENT > HIGH > NORMAL > LOW
-//   4) 기한 빠른 순 (null 은 뒤로)
-//   5) 최근 등록 순
-// Prisma 의 orderBy 만으로 (a) 문자열 필드 정확 매칭 (b) priority enum 순서를
-// 동시에 표현할 수 없어, 안정 정렬 가능한 컬럼들로만 DB 정렬을 받은 뒤
-// 메모리에서 (1)·(3) 키로 stable re-sort 한다. 운영 규모(수백 행) 내 OK.
+//   3) 미완료: 기한이 가까운 순(기한 없음은 뒤) → 우선순위 → 최근 등록 (compareOpenTodos)
+//      완료: 최근에 끝낸 순
+// DB 정렬은 대략의 순서만 잡고, (1)·(3)은 메모리에서 다시 정렬한다. 운영 규모(수백 행) 내 OK.
 const TODO_DB_ORDER: Prisma.TodoOrderByWithRelationInput[] = [
   { isCompleted: "asc" },
   { dueDate: { sort: "asc", nulls: "last" } },
   { createdAt: "desc" },
 ];
-
-const PRIORITY_RANK: Record<string, number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
 
 function sortTodos<T extends TodoListRow>(rows: T[]): T[] {
   return rows.sort((a, b) => {
@@ -77,16 +73,11 @@ function sortTodos<T extends TodoListRow>(rows: T[]): T[] {
     if (ar !== br) return ar - br;
     // 2) 미완료 우선
     if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
-    // 3) 우선순위
-    const ap = PRIORITY_RANK[a.priority] ?? 99;
-    const bp = PRIORITY_RANK[b.priority] ?? 99;
-    if (ap !== bp) return ap - bp;
-    // 4) 기한 (null = 뒤)
-    const ad = a.dueDate ? new Date(a.dueDate).getTime() : Number.POSITIVE_INFINITY;
-    const bd = b.dueDate ? new Date(b.dueDate).getTime() : Number.POSITIVE_INFINITY;
-    if (ad !== bd) return ad - bd;
-    // 5) tie-break: 최근 등록 우선
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    // 3) 완료끼리는 최근에 끝낸 순, 미완료끼리는 기한이 가까운 순
+    if (a.isCompleted) {
+      return (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0);
+    }
+    return compareOpenTodos(a, b);
   });
 }
 

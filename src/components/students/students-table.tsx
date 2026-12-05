@@ -33,8 +33,10 @@ import { MoreHorizontal, ArrowLeftRight, LogOut, LogIn, ChevronRight, AlertTrian
 import { checkoutStudent, readmitStudent, moveStudentSeat, swapStudentSeats, updateStudentSeat } from "@/actions/students";
 import { toast } from "sonner";
 import type { Student, User } from "@/generated/prisma";
-import { useSortableTable } from "@/hooks/use-sortable-table";
-import { FormField, Notice, StatusBadge, TableCard } from "@/components/backoffice/ui";
+import type { SortState } from "@/hooks/use-sortable-table";
+import { useStickyState } from "@/hooks/use-sticky-state";
+import { seatRows, sortStudents, type SeatRow, type StudentSortKey } from "@/lib/student-list-rows";
+import { FilterChip, FormField, Notice, StatusBadge, TableCard } from "@/components/backoffice/ui";
 import { SortHead } from "./sort-head";
 import { StudentAvatar } from "./student-avatar";
 import { STUDENT_STATUS } from "./student-status";
@@ -272,7 +274,7 @@ export function StudentsTable({
   students: StudentWithRelations[];
   /** 좌석 점유 확인용 전체 원생 (없으면 students) */
   allStudents?: StudentWithRelations[];
-  /** 필터·검색이 없는 기본 보기 — 정렬도 없으면 1~89번 빈 좌석을 함께 보여 준다 */
+  /** 필터·검색이 없는 기본 보기 — 정렬도 없고 "빈 자리 보기"가 켜져 있으면 1~89번 빈 좌석을 끼워 보여 준다 */
   seatLayout?: boolean;
 }) {
   const router = useRouter();
@@ -281,18 +283,12 @@ export function StudentsTable({
   const [readmitDialog, setReadmitDialog] = useState<StudentWithRelations | null>(null);
   const everyone = allStudents ?? students;
 
-  // 정렬 (헤더 클릭으로 3-state 토글)
-  const { rows: sortedStudents, sort, toggle } = useSortableTable(students, {
-    seat: (s) => {
-      const n = s.seat ? parseInt(s.seat, 10) : NaN;
-      return isNaN(n) ? Number.MAX_SAFE_INTEGER : n;
-    },
-    name: (s) => s.name,
-    school: (s) => `${s.school ?? ""} ${s.grade ?? ""}`,
-    mentor: (s) => s.mentor?.name ?? "",
-    startDate: (s) => new Date(s.startDate).getTime(),
-    status: (s) => s.status,
-  });
+  // 머리글 정렬(오름 → 내림 → 해제)과 빈 자리 보기는 다른 화면에 다녀와도 유지한다
+  const [sort, setSort] = useStickyState<SortState<StudentSortKey>>("students-list:sort", null);
+  const [showEmpty, setShowEmpty] = useStickyState("students-list:emptySeats", false);
+  function toggleSort(key: StudentSortKey) {
+    setSort((s) => (s?.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : null));
+  }
 
   function handleDialogClose(refresh = false) {
     setSeatDialog(null);
@@ -301,56 +297,36 @@ export function StudentsTable({
     if (refresh) router.refresh();
   }
 
-  // 기본 뷰(정렬/검색/필터/퇴원생 모드 전부 미활성)일 때만 빈 좌석 표시.
-  type Row = { type: "student"; student: StudentWithRelations } | { type: "empty"; seatNum: string };
-  const showEmptySeats = seatLayout && !sort;
+  // 빈 자리 수는 필터와 상관없이 퇴원생을 뺀 전체 원생 기준 — 켜고 끄기 전에도 몇 석인지 보인다
+  const emptyCount = seatRows(
+    everyone.filter((s) => s.status !== "WITHDRAWN"),
+    TOTAL_SEATS,
+  ).filter((r) => r.type === "empty").length;
+  // 빈 자리 행은 정렬·검색·필터가 없는 기본 보기에서만 끼워 넣는다
+  const canShowEmpty = seatLayout && !sort;
+  // 머리글 정렬이 없으면 좌석 번호 순 (서버 순서는 글자 순이라 1, 10, 11, 2 로 온다)
+  const rows: SeatRow<StudentWithRelations>[] = sort
+    ? sortStudents(students, sort).map((student) => ({ type: "student", student }))
+    : seatRows(students, TOTAL_SEATS).filter((r) => r.type === "student" || (showEmpty && canShowEmpty));
 
-  const rows: Row[] = [];
-  let emptyCount = 0;
-  if (showEmptySeats) {
-    // 좌석 1~TOTAL_SEATS 순회하며 빈 좌석 같이 표시
-    const seatMap = new Map<string, StudentWithRelations>();
-    const noSeatStudents: StudentWithRelations[] = [];
-    for (const s of students) {
-      if (s.seat?.trim()) seatMap.set(s.seat.trim(), s);
-      else noSeatStudents.push(s);
-    }
-    for (let i = 1; i <= TOTAL_SEATS; i++) {
-      const key = String(i);
-      const student = seatMap.get(key);
-      if (student) {
-        rows.push({ type: "student", student });
-        seatMap.delete(key);
-      } else {
-        rows.push({ type: "empty", seatNum: key });
-        emptyCount++;
-      }
-    }
-    // 비숫자 좌석(A-57 등) 학생 추가
-    for (const [, student] of seatMap) rows.push({ type: "student", student });
-    for (const s of noSeatStudents) rows.push({ type: "student", student: s });
-  } else {
-    for (const s of sortedStudents) rows.push({ type: "student", student: s });
-  }
-
-  const head = { activeKey: sort?.key, dir: sort?.dir, onToggle: toggle };
+  const head = { activeKey: sort?.key, dir: sort?.dir, onToggle: toggleSort };
 
   return (
     <>
-      <TableCard
-        footer={
-          showEmptySeats ? (
-            <>
-              <span className="t3-regular text-fg-neutral-muted tabular-nums">
-                좌석 {TOTAL_SEATS}석 중 <span className="t3-bold text-fg-neutral">{emptyCount}석</span>이 비어 있어요
-              </span>
-              <span className="hidden t3-regular text-fg-neutral-subtle sm:inline">
-                정렬·검색·필터를 쓰면 빈 자리는 숨겨요
-              </span>
-            </>
-          ) : undefined
-        }
-      >
+      <div className="mb-x3 flex flex-wrap items-center gap-x2">
+        <FilterChip
+          selected={showEmpty && emptyCount > 0}
+          disabled={emptyCount === 0}
+          onClick={() => setShowEmpty((on) => !on)}
+        >
+          {emptyCount === 0 ? "빈 자리 없음" : `빈 자리 ${emptyCount}석 보기`}
+        </FilterChip>
+        {showEmpty && emptyCount > 0 && !canShowEmpty && (
+          <span className="t3-regular text-fg-neutral-subtle">정렬·검색·필터를 쓰는 동안에는 빈 자리를 숨겨요</span>
+        )}
+      </div>
+
+      <TableCard>
         <Table>
           <TableHeader>
             <TableRow>

@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Trash2, MessageSquareReply, Loader2, EyeOff, Eye, MessageSquarePlus } from "lucide-react";
+import {
+  Trash2, MessageSquareReply, Loader2, EyeOff, Eye, MessageSquarePlus, CheckCircle2, ChevronDown, ChevronUp,
+} from "lucide-react";
 import {
   setSuggestionStatus,
   replyToSuggestion,
@@ -18,6 +20,7 @@ import {
   STATUS_LABELS,
   STATUS_ORDER,
 } from "@/lib/suggestions";
+import { splitSuggestions } from "@/lib/suggestion-order";
 import type { SuggestionCategory, SuggestionStatus } from "@/generated/prisma/enums";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +29,7 @@ import {
   FilterChip,
   FormActions,
   SearchField,
+  Section,
   Segmented,
   StatusBadge,
   Toolbar,
@@ -53,6 +57,8 @@ function fmt(iso: string): string {
   });
 }
 
+const DONE_STEP = 10;
+
 export function StudentSuggestionBoard({
   initial,
   canDelete,
@@ -60,54 +66,35 @@ export function StudentSuggestionBoard({
   initial: StaffSuggestionView[];
   canDelete: boolean;
 }) {
-  const [statusFilter, setStatusFilter] = useStickyState<SuggestionStatus | "ALL">("suggestions:status", "ALL");
   const [categoryFilter, setCategoryFilter] = useStickyState<SuggestionCategory | "ALL">("suggestions:category", "ALL");
   const [query, setQuery] = useStickyState("suggestions:query", "");
+  const [showDone, setShowDone] = useStickyState("suggestions:showDone", false);
+  const [doneVisible, setDoneVisible] = useState(DONE_STEP);
   const { confirm, dialog } = useConfirmDialog();
 
-  const filtered = useMemo(
+  // 상태는 구획(처리할 것 / 끝난 것)으로 나누고, 분류·검색만 거른다
+  const { open, done } = useMemo(
     () =>
-      initial.filter(
-        (s) =>
-          (statusFilter === "ALL" || s.status === statusFilter) &&
-          (categoryFilter === "ALL" || s.category === categoryFilter) &&
-          matchesSearch(query, s.studentName, s.title, s.content)
+      splitSuggestions(
+        initial.filter(
+          (s) =>
+            (categoryFilter === "ALL" || s.category === categoryFilter) &&
+            matchesSearch(query, s.studentName, s.title, s.content)
+        )
       ),
-    [initial, statusFilter, categoryFilter, query]
+    [initial, categoryFilter, query]
+  );
+  const filtering = categoryFilter !== "ALL" || query.trim() !== "";
+  const statusCount = (rows: StaffSuggestionView[], st: SuggestionStatus) => rows.filter((s) => s.status === st).length;
+  const categoryCount = (c: SuggestionCategory) => initial.filter((s) => s.category === c).length;
+
+  const renderCard = (s: StaffSuggestionView) => (
+    <SuggestionCard key={s.id} s={s} canDelete={canDelete} confirm={confirm} />
   );
 
-  // 필터 칩 옆 개수 — 다른 축 필터를 반영한 건수
-  const byCategory = initial.filter((s) => categoryFilter === "ALL" || s.category === categoryFilter);
-  const byStatus = initial.filter((s) => statusFilter === "ALL" || s.status === statusFilter);
-  const statusCount = (st: SuggestionStatus) => byCategory.filter((s) => s.status === st).length;
-  const categoryCount = (c: SuggestionCategory) => byStatus.filter((s) => s.category === c).length;
-
   return (
-    <div>
-      {/* 필터 */}
-      <Toolbar className="flex-col items-start gap-x3">
-        <div className="flex flex-wrap items-center gap-x1_5">
-          <span className="w-10 shrink-0 t3-medium text-fg-neutral-subtle">상태</span>
-          <FilterChip selected={statusFilter === "ALL"} count={byCategory.length} onClick={() => setStatusFilter("ALL")}>
-            전체
-          </FilterChip>
-          {STATUS_ORDER.map((s) => (
-            <FilterChip key={s} selected={statusFilter === s} count={statusCount(s)} onClick={() => setStatusFilter(s)}>
-              {STATUS_LABELS[s]}
-            </FilterChip>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-x1_5">
-          <span className="w-10 shrink-0 t3-medium text-fg-neutral-subtle">분류</span>
-          <FilterChip selected={categoryFilter === "ALL"} count={byStatus.length} onClick={() => setCategoryFilter("ALL")}>
-            전체
-          </FilterChip>
-          {CATEGORY_ORDER.map((c) => (
-            <FilterChip key={c} selected={categoryFilter === c} count={categoryCount(c)} onClick={() => setCategoryFilter(c)}>
-              {CATEGORY_LABELS[c]}
-            </FilterChip>
-          ))}
-        </div>
+    <div className="flex flex-col gap-x4">
+      <Toolbar className="mb-0">
         <SearchField
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -115,34 +102,95 @@ export function StudentSuggestionBoard({
           placeholder="이름·제목·내용 검색"
           aria-label="건의사항 검색"
         />
+        <span className="mr-x1 t3-medium text-fg-neutral-subtle">분류</span>
+        <FilterChip selected={categoryFilter === "ALL"} count={initial.length} onClick={() => setCategoryFilter("ALL")}>
+          전체
+        </FilterChip>
+        {CATEGORY_ORDER.map((c) => (
+          <FilterChip key={c} selected={categoryFilter === c} count={categoryCount(c)} onClick={() => setCategoryFilter(c)}>
+            {CATEGORY_LABELS[c]}
+          </FilterChip>
+        ))}
       </Toolbar>
 
-      {filtered.length === 0 ? (
-        <div className="rounded-r4 border border-stroke-neutral-muted bg-bg-layer-default">
+      {initial.length === 0 ? (
+        <Section>
           <EmptyState
             icon={MessageSquarePlus}
-            title={
-              initial.length === 0
-                ? "아직 들어온 건의사항이 없어요"
-                : query.trim()
-                  ? "검색 결과가 없어요"
-                  : "조건에 맞는 건의사항이 없어요"
-            }
-            description={
-              initial.length === 0
-                ? "학생이 포털에서 건의를 올리면 여기에 모여요."
-                : query.trim()
-                  ? "검색어나 위의 상태·분류 필터를 바꿔 보세요."
-                  : "위의 상태·분류 필터를 바꿔 보세요."
-            }
+            title="아직 들어온 건의사항이 없어요"
+            description="학생이 포털에서 건의를 올리면 여기에 모여요."
           />
-        </div>
+        </Section>
       ) : (
-        <ul className="flex flex-col gap-x3">
-          {filtered.map((s) => (
-            <SuggestionCard key={s.id} s={s} canDelete={canDelete} confirm={confirm} />
-          ))}
-        </ul>
+        <>
+          {/* 처리할 것 — 접수 → 검토중, 각각 오래 기다린 순으로 전부 */}
+          <Section
+            title="처리할 것"
+            count={open.length}
+            description="접수된 건의가 먼저, 그다음 검토중이에요. 오래 기다린 순으로 보여요."
+            flush
+          >
+            {open.length === 0 ? (
+              <EmptyState
+                compact
+                icon={filtering ? MessageSquarePlus : CheckCircle2}
+                title={
+                  !filtering
+                    ? "처리할 건의가 없어요"
+                    : query.trim()
+                      ? "검색 결과가 없어요"
+                      : "이 분류에는 처리할 건의가 없어요"
+                }
+                description={filtering ? "검색어나 분류를 바꿔 보세요." : "새 건의가 들어오면 여기에 보여요."}
+                className="border-t border-stroke-neutral-muted"
+              />
+            ) : (
+              <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
+                {open.map((s, i) => (
+                  <Fragment key={s.id}>
+                    {(i === 0 || open[i - 1].status !== s.status) && (
+                      <li className="flex items-center gap-x1_5 bg-bg-layer-fill px-x5 py-x1_5 t3-bold text-fg-neutral-subtle">
+                        <span>{STATUS_LABELS[s.status]}</span>
+                        <span className="tabular-nums">{statusCount(open, s.status)}</span>
+                      </li>
+                    )}
+                    {renderCard(s)}
+                  </Fragment>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          {/* 끝난 것 — 기록 확인용이라 접어 두고, 펼치면 최근에 처리한 10건부터 */}
+          {done.length > 0 && (
+            <Section
+              title="끝난 것"
+              count={done.length}
+              description={`${STATUS_LABELS.REFLECTED} ${statusCount(done, "REFLECTED")}건 · ${STATUS_LABELS.DECLINED} ${statusCount(done, "DECLINED")}건 · 최근에 처리한 순`}
+              actions={
+                <Button variant="ghost" size="xs" onClick={() => setShowDone((p) => !p)} aria-expanded={showDone}>
+                  {showDone ? <ChevronUp /> : <ChevronDown />}
+                  {showDone ? "접기" : "펼치기"}
+                </Button>
+              }
+              flush
+            >
+              {showDone && (
+                <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
+                  {done.slice(0, doneVisible).map(renderCard)}
+                </ul>
+              )}
+              {showDone && done.length > doneVisible && (
+                <div className="border-t border-stroke-neutral-muted px-x5 py-x3">
+                  <Button variant="ghost" size="sm" onClick={() => setDoneVisible((n) => n + DONE_STEP)}>
+                    <ChevronDown />
+                    더 보기 (남은 {done.length - doneVisible}건)
+                  </Button>
+                </div>
+              )}
+            </Section>
+          )}
+        </>
       )}
       {dialog}
     </div>
@@ -161,6 +209,13 @@ function SuggestionCard({
   const router = useRouter();
   const [replyOpen, setReplyOpen] = useState(false);
   const [reply, setReply] = useState(s.staffReply ?? "");
+  // 본문·답변은 3줄까지만 — 실제로 잘린 글이 있을 때만 "펼치기"를 보인다
+  // ponytail: 잘렸는지는 그릴 때만 잰다. 창을 좁힌 직후엔 다음 렌더까지 버튼이 늦을 수 있다(필요해지면 ResizeObserver)
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const measure = (el: HTMLParagraphElement | null) => {
+    if (el && el.scrollHeight > el.clientHeight) setClipped(true);
+  };
   const [pending, startTransition] = useTransition();
 
   function changeStatus(status: SuggestionStatus) {
@@ -221,13 +276,8 @@ function SuggestionCard({
   }
 
   return (
-    <li
-      className={cn(
-        "rounded-r4 border border-stroke-neutral-muted bg-bg-layer-default",
-        s.isHidden && "bg-bg-layer-fill",
-      )}
-    >
-      <div className={cn("px-x5 pt-x5", s.isHidden && "opacity-60")}>
+    <li className={cn(s.isHidden && "bg-bg-layer-fill")}>
+      <div className={cn("px-x5 pt-x4", s.isHidden && "opacity-60")}>
         <div className="flex flex-wrap items-center gap-x1_5">
           <StatusBadge tone={STATUS_TONE[s.status]}>{STATUS_LABELS[s.status]}</StatusBadge>
           <StatusBadge tone="gray">{CATEGORY_LABELS[s.category]}</StatusBadge>
@@ -242,7 +292,12 @@ function SuggestionCard({
         </div>
 
         <p className="mt-x3 t5-bold text-fg-neutral">{s.title}</p>
-        <p className="mt-x1 whitespace-pre-wrap t4-regular text-fg-neutral-muted">{s.content}</p>
+        <p
+          ref={measure}
+          className={cn("mt-x1 whitespace-pre-wrap t4-regular text-fg-neutral-muted", !expanded && "line-clamp-3")}
+        >
+          {s.content}
+        </p>
 
         {s.staffReply && !replyOpen && (
           <div className="mt-x4 rounded-r3 bg-bg-layer-fill px-x4 py-x3">
@@ -250,8 +305,27 @@ function SuggestionCard({
               <MessageSquareReply className="size-3.5" aria-hidden />
               답변{s.handledByName ? ` · ${s.handledByName}` : ""}
             </p>
-            <p className="mt-x1 whitespace-pre-wrap t4-regular text-fg-neutral">{s.staffReply}</p>
+            <p
+              ref={measure}
+              className={cn("mt-x1 whitespace-pre-wrap t4-regular text-fg-neutral", !expanded && "line-clamp-3")}
+            >
+              {s.staffReply}
+            </p>
           </div>
+        )}
+
+        {clipped && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => setExpanded((p) => !p)}
+            aria-expanded={expanded}
+            className="-ml-2 mt-x1"
+          >
+            {expanded ? <ChevronUp /> : <ChevronDown />}
+            {expanded ? "접기" : "펼치기"}
+          </Button>
         )}
       </div>
 
@@ -278,7 +352,7 @@ function SuggestionCard({
       )}
 
       {/* 상태 변경 + 답변 + 숨김/삭제 */}
-      <div className="mt-x4 flex flex-wrap items-center gap-x2 border-t border-stroke-neutral-muted px-x5 py-x3">
+      <div className="flex flex-wrap items-center gap-x2 px-x5 pb-x4 pt-x3">
         <span className="t3-medium text-fg-neutral-subtle">상태 변경</span>
         <Segmented
           aria-label="건의사항 상태 변경"
