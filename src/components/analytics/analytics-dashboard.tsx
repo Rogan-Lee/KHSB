@@ -2,11 +2,15 @@
 
 import { useState, useMemo } from "react";
 import { useStickyState } from "@/hooks/use-sticky-state";
-import { BarChart3, ChevronDown, GraduationCap, TrendingUp } from "lucide-react";
+import { BarChart3, ChevronLeft, GraduationCap, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Pager } from "@/components/ui/pager";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   EmptyState,
+  ListItem,
   PageHeader,
   SearchField,
   Section,
@@ -25,7 +29,8 @@ import {
   DailyStayLineChart,
   WeekdayStayBarChart,
 } from "./analytics-charts";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearch } from "@/lib/utils";
+import { latestAvgGrade, sortAnalyticsRows, type AnalyticsSort, type AnalyticsSortKey } from "@/lib/analytics-rows";
 import type { OverallAnalytics, StudentAnalytics } from "@/actions/analytics";
 import type { AttendanceTimeStats } from "@/lib/attendance-stats";
 
@@ -57,6 +62,24 @@ function GradeBadges({ student, withUnit = false }: { student: StudentAnalytics;
   );
 }
 
+/** 평균 등급 변화 — 양수는 오름(초록), 음수는 떨어짐(빨강) */
+function ChangeBadge({ value }: { value: number | null }) {
+  if (value === null) return <span className="text-fg-placeholder">-</span>;
+  return (
+    <StatusBadge tone={value > 0 ? "ok" : value < 0 ? "bad" : "gray"}>
+      {value === 0 ? "변화 없음" : `${value > 0 ? "+" : ""}${value}등급`}
+    </StatusBadge>
+  );
+}
+
+const PAGE_SIZE = 50;
+
+function paginate<T>(rows: T[], page: number) {
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount - 1);
+  return { pageCount, current, visible: rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE) };
+}
+
 type TabKey = "overview" | "individual";
 
 export function AnalyticsDashboard({
@@ -67,10 +90,13 @@ export function AnalyticsDashboard({
   attendanceStats: { d7: AttendanceTimeStats; d30: AttendanceTimeStats };
 }) {
   const [tab, setTab] = useStickyState<TabKey>("analytics:tab", "overview");
-  const [search, setSearch] = useState("");
+  // 검색어 하나를 「개인별 상세 현황」 표와 개인별 추이의 학생 목록이 같이 쓴다
+  const [query, setQuery] = useStickyState("analytics:query", "");
+  const [sort, setSort] = useStickyState<AnalyticsSort>("analytics:sort", null);
   const [selectedId, setSelectedId] = useStickyState<string | null>("analytics:student", null);
-  const [comboOpen, setComboOpen] = useState(false);
   const [rangeDays, setRangeDays] = useStickyState<7 | 30>("analytics:range", 30);
+  const [tablePage, setTablePage] = useState(0);
+  const [listPage, setListPage] = useState(0);
 
   const stayStats = rangeDays === 7 ? attendanceStats.d7 : attendanceStats.d30;
 
@@ -79,12 +105,18 @@ export function AnalyticsDashboard({
     [data.students]
   );
 
-  const searchResults = useMemo(() => {
-    if (!search) return studentsWithScores;
-    return studentsWithScores.filter((s) =>
-      s.studentName.includes(search) || s.grade.includes(search)
-    );
-  }, [studentsWithScores, search]);
+  const matched = useMemo(
+    () => data.students.filter((s) => matchesSearch(query, s.studentName, s.grade)),
+    [data.students, query]
+  );
+  const tableRows = useMemo(() => sortAnalyticsRows(matched, sort), [matched, sort]);
+  const table = paginate(tableRows, tablePage);
+  // 목록은 머리글이 없으니 늘 기본 순서(많이 떨어진 학생 먼저)
+  const listRows = useMemo(
+    () => sortAnalyticsRows(matched.filter((s) => s.subjects.length > 0), null),
+    [matched]
+  );
+  const list = paginate(listRows, listPage);
 
   const selectedStudent = selectedId
     ? data.students.find((s) => s.studentId === selectedId) ?? null
@@ -99,6 +131,30 @@ export function AnalyticsDashboard({
     setTab("individual");
   }
 
+  function changeQuery(value: string) {
+    setQuery(value);
+    setTablePage(0);
+    setListPage(0);
+  }
+
+  // useSortableTable 과 같은 순서: 오름차순 → 내림차순 → 기본 순서
+  function toggleSort(key: AnalyticsSortKey) {
+    setSort((s) => (s?.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : null));
+    setTablePage(0);
+  }
+  const sortProps = { activeKey: sort?.key, dir: sort?.dir, onToggle: toggleSort };
+
+  const searchField = (
+    <SearchField
+      value={query}
+      onChange={(e) => changeQuery(e.target.value)}
+      onClear={() => changeQuery("")}
+      placeholder="이름·학년 검색"
+      aria-label="학생 검색"
+      className="sm:w-56"
+    />
+  );
+
   return (
     <div>
       <PageHeader title="성과 분석" description="재원생의 성적 추이와 학습 효율을 한눈에 봐요" />
@@ -108,7 +164,7 @@ export function AnalyticsDashboard({
         <StatCards cols={4}>
           <StatCard
             label="평균 성적 상승"
-            value={data.avgImprovement !== null ? `+${data.avgImprovement}` : "—"}
+            value={data.avgImprovement !== null ? `${data.avgImprovement > 0 ? "+" : ""}${data.avgImprovement}` : "—"}
             unit={data.avgImprovement !== null ? "등급" : undefined}
             tone={data.avgImprovement !== null && data.avgImprovement > 0 ? "ok" : "gray"}
             sub={data.avgImprovement !== null ? "재원 기간 평균" : "데이터 없음"}
@@ -208,7 +264,7 @@ export function AnalyticsDashboard({
               actions={
                 <Segmented
                   aria-label="기간"
-                  className="w-52"
+                  className="w-auto"
                   options={[
                     { value: "7", label: "최근 7일" },
                     { value: "30", label: "최근 30일" },
@@ -228,32 +284,40 @@ export function AnalyticsDashboard({
               </div>
             </Section>
 
-            {/* 개인별 상세 테이블 — 현재 등급 포함 */}
+            {/* 개인별 상세 테이블 — 많이 떨어진 학생 먼저, 머리글 정렬·검색·50명씩 */}
             <Section
               title="개인별 상세 현황"
-              count={data.students.length}
-              description="행을 누르면 개인별 추이로 이동해요"
+              count={tableRows.length}
+              description="평균 등급이 많이 떨어진 학생부터 보여요. 머리글을 누르면 순서를 바꿀 수 있고, 행을 누르면 개인별 추이로 이동해요."
+              actions={data.students.length > 0 ? searchField : undefined}
               flush
             >
               {data.students.length === 0 ? (
                 <EmptyState compact icon={BarChart3} title="분석할 학생이 없어요" />
+              ) : tableRows.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={BarChart3}
+                  title="검색 결과가 없어요"
+                  description="이름이나 학년을 다시 확인해 주세요."
+                  className="border-t border-stroke-neutral-muted"
+                />
               ) : (
                 <div className="border-t border-stroke-neutral-muted">
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>이름</TableHead>
-                        <TableHead>학년</TableHead>
-                        <TableHead>현재 등급</TableHead>
-                        <TableHead className="text-right">평균 등급 변화</TableHead>
-                        <TableHead className="text-right">기간</TableHead>
-                        <TableHead className="text-right">멘토링</TableHead>
-                        <TableHead className="text-right">총 재원</TableHead>
-                        <TableHead>과목</TableHead>
+                        <SortableHeader sortKey="name" {...sortProps}>이름</SortableHeader>
+                        <SortableHeader sortKey="grade" {...sortProps}>학년</SortableHeader>
+                        <TableHead>과목별 현재 등급</TableHead>
+                        <SortableHeader sortKey="change" {...sortProps} align="right">평균 등급 변화</SortableHeader>
+                        <SortableHeader sortKey="days" {...sortProps} align="right">기간</SortableHeader>
+                        <SortableHeader sortKey="mentoring" {...sortProps} align="right">멘토링</SortableHeader>
+                        <SortableHeader sortKey="hours" {...sortProps} align="right">총 재원</SortableHeader>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {data.students.map((s) => (
+                      {table.visible.map((s) => (
                         <TableRow
                           key={s.studentId}
                           className="cursor-pointer"
@@ -276,13 +340,7 @@ export function AnalyticsDashboard({
                             <GradeBadges student={s} />
                           </TableCell>
                           <TableCell className="text-right">
-                            {s.avgImprovement !== null ? (
-                              <StatusBadge tone={s.avgImprovement > 0 ? "ok" : s.avgImprovement < 0 ? "bad" : "gray"}>
-                                {s.avgImprovement > 0 ? `+${s.avgImprovement}` : s.avgImprovement}등급
-                              </StatusBadge>
-                            ) : (
-                              <span className="text-fg-placeholder">-</span>
-                            )}
+                            <ChangeBadge value={s.avgImprovement} />
                           </TableCell>
                           <TableCell className="text-right text-fg-neutral-muted">
                             {s.daysToImprovement !== null ? `${s.daysToImprovement}일` : "-"}
@@ -291,91 +349,59 @@ export function AnalyticsDashboard({
                           <TableCell className="text-right text-fg-neutral-muted">
                             {s.studyHours > 0 ? `${s.studyHours}h` : "-"}
                           </TableCell>
-                          <TableCell className="max-w-56 truncate t3-regular text-fg-neutral-subtle">
-                            {s.subjects.map((sub) => sub.subject).join(", ") || "-"}
-                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
+                  <Pager
+                    page={table.current}
+                    pageCount={table.pageCount}
+                    onPage={setTablePage}
+                    className="border-t border-stroke-neutral-muted px-x5 py-x3"
+                  />
                 </div>
               )}
             </Section>
           </TabsContent>
 
-          {/* 개인별 추이 탭 */}
-          <TabsContent value="individual" className="flex flex-col gap-x5">
-            {/* 학생 검색 */}
-            <div className="relative w-full max-w-sm">
-              <SearchField
-                placeholder="학생 이름 검색"
-                aria-label="학생 이름 검색"
-                aria-expanded={comboOpen}
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); setComboOpen(true); setSelectedId(null); }}
-                onFocus={() => setComboOpen(true)}
-                className="pr-x10 sm:w-full"
-              />
-              <button
-                type="button"
-                onClick={() => setComboOpen(!comboOpen)}
-                aria-label={comboOpen ? "학생 목록 닫기" : "학생 목록 열기"}
-                className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-r2 text-fg-neutral-subtle transition-colors hover:bg-bg-transparent-pressed"
-              >
-                <ChevronDown className={cn("size-4 transition-transform", comboOpen && "rotate-180")} />
-              </button>
-
-              {comboOpen && (
-                <div className="absolute left-0 right-0 top-full z-20 mt-x1 max-h-60 overflow-y-auto rounded-r3 bg-bg-layer-floating py-x1 shadow-s2">
-                  {searchResults.length === 0 ? (
-                    <p className="px-x4 py-x4 text-center t4-regular text-fg-neutral-subtle">검색 결과가 없어요</p>
-                  ) : (
-                    searchResults.map((s) => (
-                      <button
-                        type="button"
-                        key={s.studentId}
-                        className={cn(
-                          "flex w-full items-center justify-between gap-x2 px-x4 py-x2_5 text-left transition-colors hover:bg-bg-layer-floating-pressed",
-                          selectedId === s.studentId && "bg-bg-layer-floating-pressed"
-                        )}
-                        onClick={() => { setSelectedId(s.studentId); setSearch(s.studentName); setComboOpen(false); }}
-                      >
-                        <span className="t4-medium text-fg-neutral">{s.studentName}</span>
-                        <span className="t3-regular text-fg-neutral-subtle">{s.grade} · {s.subjects.length}과목</span>
-                      </button>
-                    ))
-                  )}
+          {/* 개인별 추이 탭 — 고르기 전에는 한 줄 목록, 고르면 그 학생 한 명의 차트·표 */}
+          <TabsContent value="individual" className="flex flex-col gap-x4">
+            {selectedStudent ? (
+              <>
+                <div>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>
+                    <ChevronLeft />
+                    목록으로
+                  </Button>
                 </div>
-              )}
-            </div>
-
-            {/* 선택된 학생 상세 */}
-            {selectedStudent && selectedStudent.subjects.length > 0 ? (
-              <Section
-                title={selectedStudent.studentName}
-                description={[
-                  selectedStudent.grade,
-                  selectedStudent.school,
-                  `멘토링 ${selectedStudent.mentoringCount}회`,
-                  selectedStudent.studyHours > 0 ? `재원 ${selectedStudent.studyHours}시간` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              >
-                <div className="flex flex-col gap-x5">
-                  <GradeBadges student={selectedStudent} withUnit />
-                  <SubjectTrendChart student={selectedStudent} />
-                  <SubjectTable student={selectedStudent} />
-                </div>
-              </Section>
-            ) : selectedStudent ? (
-              <Section>
-                <EmptyState
-                  icon={GraduationCap}
-                  title="등록된 성적이 없어요"
-                  description={`${selectedStudent.studentName} 학생은 아직 시험 성적이 없어요.`}
-                />
-              </Section>
+                {selectedStudent.subjects.length > 0 ? (
+                  <Section
+                    title={selectedStudent.studentName}
+                    description={[
+                      selectedStudent.grade,
+                      selectedStudent.school,
+                      `멘토링 ${selectedStudent.mentoringCount}회`,
+                      selectedStudent.studyHours > 0 ? `재원 ${selectedStudent.studyHours}시간` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  >
+                    <div className="flex flex-col gap-x5">
+                      <GradeBadges student={selectedStudent} withUnit />
+                      <SubjectTrendChart student={selectedStudent} />
+                      <SubjectTable student={selectedStudent} />
+                    </div>
+                  </Section>
+                ) : (
+                  <Section>
+                    <EmptyState
+                      icon={GraduationCap}
+                      title="등록된 성적이 없어요"
+                      description={`${selectedStudent.studentName} 학생은 아직 시험 성적이 없어요.`}
+                    />
+                  </Section>
+                )}
+              </>
             ) : studentsWithScores.length === 0 ? (
               <Section>
                 <EmptyState
@@ -385,41 +411,52 @@ export function AnalyticsDashboard({
                 />
               </Section>
             ) : (
-              /* 전체 목록 (검색 안 했을 때) */
-              <div className="grid grid-cols-1 gap-x4 lg:grid-cols-2">
-                {studentsWithScores.map((s) => (
-                  <div
-                    key={s.studentId}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${s.studentName} 추이 자세히 보기`}
-                    onClick={() => { setSelectedId(s.studentId); setSearch(s.studentName); }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedId(s.studentId);
-                        setSearch(s.studentName);
-                      }
-                    }}
-                    className="flex cursor-pointer flex-col gap-x4 rounded-r4 border border-stroke-neutral-muted bg-bg-layer-default p-x5 transition-colors hover:border-stroke-neutral-weak focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stroke-focus-ring"
-                  >
-                    <div className="flex flex-col gap-x2">
-                      <div className="flex items-baseline justify-between gap-x2">
-                        <h3 className="t5-bold text-fg-neutral">{s.studentName}</h3>
-                        <span className="t3-regular text-fg-neutral-subtle">{s.grade}</span>
-                      </div>
-                      <GradeBadges student={s} />
-                    </div>
-                    <SubjectTrendChart student={s} />
-                    <SubjectTable student={s} />
-                    <div className="flex flex-wrap items-center gap-x4 border-t border-stroke-neutral-muted pt-x3 t3-regular tabular-nums text-fg-neutral-subtle">
-                      <span>멘토링 {s.mentoringCount}회</span>
-                      <span>재원 {s.studyHours > 0 ? `${s.studyHours}시간` : "-"}</span>
-                      {s.daysToImprovement && <span>{s.daysToImprovement}일 경과</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <Section
+                title="성적 등록 학생"
+                count={listRows.length}
+                description="최근 평균 등급과 첫 시험부터의 변화예요. 많이 떨어진 학생부터 보여요. 학생을 누르면 과목별 추이가 나와요."
+                actions={searchField}
+                flush
+              >
+                {listRows.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={GraduationCap}
+                    title="검색 결과가 없어요"
+                    description="이름이나 학년을 다시 확인해 주세요."
+                    className="border-t border-stroke-neutral-muted"
+                  />
+                ) : (
+                  <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
+                    {list.visible.map((s) => (
+                      <li key={s.studentId}>
+                        <ListItem
+                          onClick={() => setSelectedId(s.studentId)}
+                          title={
+                            <>
+                              {s.studentName}
+                              <span className="ml-x1_5 t3-regular text-fg-neutral-subtle">{s.grade}</span>
+                            </>
+                          }
+                          trailing={
+                            <>
+                              <span className="tabular-nums">평균 {latestAvgGrade(s)}등급</span>
+                              <ChangeBadge value={s.avgImprovement} />
+                            </>
+                          }
+                          className="min-h-11"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Pager
+                  page={list.current}
+                  pageCount={list.pageCount}
+                  onPage={setListPage}
+                  className="border-t border-stroke-neutral-muted px-x5 py-x3"
+                />
+              </Section>
             )}
           </TabsContent>
         </Tabs>
