@@ -4,15 +4,14 @@
 import crypto from "node:crypto";
 
 import { del, get, list, put } from "@vercel/blob";
-import Groq, { toFile } from "groq-sdk";
 
+import { groqTranscribe } from "@/lib/groq";
 import { prisma } from "@/lib/prisma";
 import {
   AUDIO_EXTENSION_BY_MIME,
   RECORDING_RETENTION_DAYS,
   baseMimeType,
   cleanTranscript,
-  type WhisperSegment,
 } from "@/lib/mentoring-recording";
 
 const BLOB_PREFIX = "mentoring-audio/";
@@ -92,24 +91,26 @@ export async function deleteAudioOfMentorings(mentoringIds: string[]): Promise<v
 // Groq 음성 한도는 모델별로 따로 센다(기본 시간당 2시간·하루 8시간 분량). 앞 모델이 한도(429)면 뒤 모델로 넘긴다.
 const TRANSCRIBE_MODELS = ["whisper-large-v3", "whisper-large-v3-turbo"];
 
+/** 전송 이력(AiTransferLog)에 남길 당사자 */
+export type TranscribeWho = { studentId: string | null; actorId: string | null };
+
 /**
  * 음성을 글로 옮긴다. 말소리가 없으면 "", 지금은 못 옮기면(한도·장애) null — null 은 나중에 다시 시도한다.
  */
-export async function transcribeAudio(audio: Buffer, mimeType: string): Promise<string | null> {
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+export async function transcribeAudio(audio: Buffer, mimeType: string, who: TranscribeWho): Promise<string | null> {
   const type = baseMimeType(mimeType);
   const ext = AUDIO_EXTENSION_BY_MIME[type] ?? "webm";
   for (const model of TRANSCRIBE_MODELS) {
     try {
-      const result = await groq.audio.transcriptions.create({
-        file: await toFile(audio, `segment.${ext}`, { type }),
+      const result = await groqTranscribe({
+        feature: "멘토링 녹음 받아쓰기",
+        ...who,
+        audio,
+        filename: `segment.${ext}`,
+        mimeType: type,
         model,
-        language: "ko",
-        temperature: 0,
-        response_format: "verbose_json",
       });
-      const segments = (result as { segments?: WhisperSegment[] }).segments;
-      return segments ? cleanTranscript(segments) : result.text.trim();
+      return result.segments ? cleanTranscript(result.segments) : result.text.trim();
     } catch (err) {
       if ((err as { status?: number })?.status === 429) continue;
       console.error("[mentoring-recording] 받아쓰기 실패:", err);
@@ -122,6 +123,7 @@ export async function transcribeAudio(audio: Buffer, mimeType: string): Promise<
 /** 아직 글로 못 옮긴 구간을 다시 옮긴다. 옮긴 뒤의 받아쓴 글을 구간 순서대로 돌려준다. */
 export async function ensureTranscripts(
   segments: { id: string; url: string; mimeType: string; transcript: string | null }[],
+  who: TranscribeWho,
 ): Promise<(string | null)[]> {
   const transcripts: (string | null)[] = [];
   // ponytail: 한 구간씩 차례로. 밀린 구간이 많아 느리면 3~4개씩 묶어 병렬로.
@@ -131,7 +133,7 @@ export async function ensureTranscripts(
       continue;
     }
     const audio = await readAudio(segment.url);
-    const transcript = audio ? await transcribeAudio(audio, segment.mimeType) : null;
+    const transcript = audio ? await transcribeAudio(audio, segment.mimeType, who) : null;
     if (transcript !== null) {
       await prisma.mentoringRecordingSegment.update({ where: { id: segment.id }, data: { transcript } });
     }
