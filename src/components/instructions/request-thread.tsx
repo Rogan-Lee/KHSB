@@ -8,6 +8,7 @@ import { checkCommunication } from "@/actions/communications";
 import type { RequestThread } from "@/lib/parent-request-inbox";
 import { Avatar, StatusBadge, type Tone } from "@/components/backoffice/ui";
 import { ConfirmDialog } from "@/components/backoffice/confirm-dialog";
+import { MascotAvatar } from "@/components/inquiry-reply/mascot-avatar";
 import { Button } from "@/components/ui/button";
 import { DeliveryCard } from "./delivery-card";
 import { RequestComposer } from "./request-composer";
@@ -193,6 +194,7 @@ export function RequestThreadPane({
               {e.kind === "reply" && thread.reply && (
                 <div className="flex flex-col items-end gap-x1">
                   <p className="flex flex-wrap items-center justify-end gap-x1_5 px-x1 t3-regular tabular-nums text-fg-neutral-subtle">
+                    {thread.reply.ai && <MascotAvatar className="size-x5" />}
                     {thread.reply.ai && <StatusBadge tone="violet">자동 답장</StatusBadge>}
                     <span>
                       <span className="t3-medium text-fg-neutral-muted">{thread.reply.name}</span>

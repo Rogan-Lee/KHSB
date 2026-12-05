@@ -3,9 +3,11 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Image,
   ScrollView,
   StyleSheet,
   View,
+  type ImageSourcePropType,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -135,7 +137,28 @@ export function avatarTone(name: string): string {
   return AVATAR_TONES[code % AVATAR_TONES.length];
 }
 
-export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
+/** 먼저 응대하는 캐릭터(강한이) 얼굴 — <Avatar image={MASCOT} /> */
+export const MASCOT: ImageSourcePropType = require('@/assets/images/ganghani.png');
+
+export function Avatar({
+  name,
+  size = 40,
+  image,
+}: {
+  name: string;
+  size?: number;
+  /** 이름 첫 글자 대신 그릴 그림 */
+  image?: ImageSourcePropType;
+}) {
+  if (image) {
+    return (
+      <Image
+        source={image}
+        accessibilityIgnoresInvertColors
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+      />
+    );
+  }
   return (
     <View
       style={[

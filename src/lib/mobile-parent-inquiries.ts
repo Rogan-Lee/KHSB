@@ -8,6 +8,7 @@ import {
   createOnlineParentFeedback,
   validateParentFeedbackContent,
 } from "@/lib/online/parent-feedback";
+import { parseReplier } from "@/lib/inquiry-reply";
 import { replierLabel } from "@/lib/parent-inquiry-reply";
 import { prisma } from "@/lib/prisma";
 
@@ -113,7 +114,13 @@ export async function listParentInquiries(
         channel: channelLabel(r.channel),
         /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (직원 이름은 내보내지 않는다) */
         reply: r.reply
-          ? { content: r.reply, repliedAt: r.repliedAt?.toISOString() ?? null, by: replierLabel(r.repliedByName) }
+          ? {
+              content: r.reply,
+              repliedAt: r.repliedAt?.toISOString() ?? null,
+              by: replierLabel(r.repliedByName),
+              /** 캐릭터(강한이)가 답했으면 앱이 얼굴을 함께 보인다 */
+              ai: parseReplier(r.repliedByName).ai,
+            }
           : null,
         instructions: r.instructions.map((i) => ({
           content: i.content,

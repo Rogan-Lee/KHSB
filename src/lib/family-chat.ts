@@ -50,6 +50,8 @@ export type FamilyChatMessageView = {
   senderKind: FamilyChatSender;
   senderId: string | null;
   senderName: string;
+  /** 캐릭터(강한이)가 먼저 응대한 글 — 아바타를 캐릭터 얼굴로 그린다 (모르는 예전 앱은 이름 첫 글자) */
+  ai: boolean;
   content: string;
   /** 자동 안내면 카드로 그릴 내용 (카드를 모르는 예전 앱은 content 를 그대로 보여 준다) */
   card: FamilyNoticeCard | null;
@@ -193,6 +195,8 @@ export async function getFamilyThread(
         senderKind: auto ? "STAFF" : m.senderKind,
         senderId: m.senderId,
         senderName: auto && viewer.kind === "STAFF" ? `${m.senderName} · 자동` : m.senderName,
+        // 캐릭터 글은 STAFF 인데 쓴 사람이 없다 (replyToFamilyMessage)
+        ai: m.senderKind === "STAFF" && m.senderId === null,
         content: m.content,
         card: auto ? familyNoticeCard(m.content, viewer.kind === "PARENT") : null,
         attachments: sanitizePortalAttachments(m.attachments, MAX_ATTACHMENTS),
