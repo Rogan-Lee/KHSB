@@ -61,6 +61,7 @@ import {
   type TuitionSettingValues,
 } from "@/lib/tuition/core";
 import { maskCashReceiptIdentifier, PAYMENT_METHOD_LABEL } from "@/lib/tuition/format";
+import { isMobileNumber, type TalkReach } from "@/lib/tuition/talk-targets";
 import { todayKST } from "@/lib/utils";
 import { NOT_DEMO } from "@/lib/student-filters";
 
@@ -160,6 +161,8 @@ export type AdminInvoiceRow = {
   noticeText: string | null;
   /** 앱 없이 여는 청구서 링크. 링크 기능 이전에 발행돼 토큰이 없는 청구서는 null (getTuitionBillLink 가 만들어 준다) */
   billUrl: string | null;
+  /** 알림톡 청구서를 누구에게 보낼지 가르는 정보. 원장급 + 알림톡을 보낼 수 있는 결제사 + 결제 요청 상태일 때만 */
+  talk: TalkReach | null;
 };
 
 export type AdminOnsiteRequest = {
@@ -570,7 +573,8 @@ const INVOICE_ROW_SELECT = {
   refundedAmount: true,
   coverageEnd: true,
   needsReview: true,
-  student: { select: STUDENT_REF_SELECT },
+  // 학부모 번호는 알림톡을 보낼 수 있는 형식인지만 보고 화면으로 내리지 않는다
+  student: { select: { ...STUDENT_REF_SELECT, parentPhone: true } },
   payments: {
     orderBy: { createdAt: "desc" },
     take: PAYMENTS_PER_INVOICE,
@@ -864,16 +868,20 @@ function openPaymentOf(record: InvoiceRowRecord): AdminOpenPayment | null {
   };
 }
 
+/** 알림톡 발송 판단용 조회 결과 — 앱 알림이 닿는 학생 · 청구서별 마지막 알림톡 발송 시각 */
+type TalkLookup = { appStudentIds: Set<string>; sentAt: Map<string, Date> };
+
 function toInvoiceRow(
   record: InvoiceRowRecord,
-  ctx: { today: Date; now: Date; monthStart: Date; monthEnd: Date },
+  ctx: { today: Date; now: Date; monthStart: Date; monthEnd: Date; talk: TalkLookup | null },
 ): AdminInvoiceRow {
   const accepted = record.paidPaymentId ? record.payments.find((p) => p.id === record.paidPaymentId) : undefined;
   const lastNotice = record.notices[0];
   const dueTime = record.dueDate.getTime();
+  const { parentPhone, ...student } = record.student;
   return {
     id: record.id,
-    student: record.student,
+    student,
     title: record.title,
     periodStart: dateKey(record.periodStart),
     periodEnd: dateKey(record.periodEnd),
@@ -903,7 +911,44 @@ function toInvoiceRow(
     noticeCount: record.notices.length,
     noticeText: noticeTextFor(record, record.student.name, ctx.today),
     billUrl: billUrlOf(record),
+    talk:
+      ctx.talk && record.status === "REQUESTED"
+        ? {
+            appReach: ctx.talk.appStudentIds.has(student.id),
+            sentAt: iso(ctx.talk.sentAt.get(record.id) ?? null),
+            phoneOk: isMobileNumber(parentPhone),
+          }
+        : null,
   };
+}
+
+/**
+ * 납부 전 청구서의 알림톡 발송 판단 정보 — 앱 푸시(notifyParentsOfStudent)와 같은 기준으로
+ * "재원생 + 자녀를 연결한 학부모 계정 + 알림이 켜진 기기"가 있으면 앱 알림이 닿는다고 본다.
+ */
+async function loadTalkLookup(records: InvoiceRowRecord[]): Promise<TalkLookup> {
+  const open = records.filter((record) => record.status === "REQUESTED");
+  if (open.length === 0) return { appStudentIds: new Set(), sentAt: new Map() };
+  const [links, sentEvents] = await Promise.all([
+    prisma.parentLink.findMany({
+      where: {
+        studentId: { in: [...new Set(open.map((record) => record.student.id))] },
+        student: { status: "ACTIVE" },
+        authUser: { pushTokens: { some: { enabled: true } } },
+      },
+      select: { studentId: true },
+    }),
+    prisma.tuitionEvent.groupBy({
+      by: ["invoiceId"],
+      where: { type: "BILL_TALK_SENT", invoiceId: { in: open.map((record) => record.id) } },
+      _max: { createdAt: true },
+    }),
+  ]);
+  const sentAt = new Map<string, Date>();
+  for (const event of sentEvents) {
+    if (event.invoiceId && event._max.createdAt) sentAt.set(event.invoiceId, event._max.createdAt);
+  }
+  return { appStudentIds: new Set(links.map((link) => link.studentId)), sentAt };
 }
 
 // ─── 목록 화면 ─────────────────────────────────────────────────────────
@@ -1045,7 +1090,10 @@ export async function getTuitionAdminData(input: {
     }),
   ]);
 
-  const ctx = { today, now, monthStart, monthEnd };
+  const provider = getTuitionProviderInfo();
+  // 알림톡을 보낼 수 있을 때만 조회한다 (원장급 + 알림톡을 지원하는 결제사)
+  const talk = input.fullAccess && provider?.canNotify ? await loadTalkLookup(records) : null;
+  const ctx = { today, now, monthStart, monthEnd, talk };
   const rows = records.map((record) => toInvoiceRow(record, ctx));
   const invoices = rows.filter((row) => row.inMonth || row.carriedOver || row.attention.length > 0);
   const upcomingInvoices = rows.filter((row) => row.status === "REQUESTED" && !row.inMonth && !row.carriedOver);
@@ -1147,7 +1195,7 @@ export async function getTuitionAdminData(input: {
     },
     setting,
     onlinePaymentAvailable,
-    provider: getTuitionProviderInfo(),
+    provider,
   };
 
   // 여기부터는 금액 합계와 학생별 수강료 — 원장급에게만 계산한다

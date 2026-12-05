@@ -12,6 +12,7 @@ import { closeLivePayments } from "@/lib/tuition/payment-rows";
 import { ProviderError } from "@/lib/tuition/provider";
 import { getTuitionProvider } from "@/lib/tuition/provider-registry";
 import { getTuitionSetting } from "@/lib/tuition/settings";
+import { isMobileNumber } from "@/lib/tuition/talk-targets";
 import {
   TuitionError,
   type OnsiteConfirmMethod,
@@ -255,11 +256,6 @@ export async function startCheckout(input: {
   }
   dispatchTuitionEffects([{ kind: "closeLinks", links: [{ productKey: link.productKey, amount: prepared.amount }] }]);
   throw new TuitionError("INVOICE_NOT_PAYABLE", "결제할 수 없는 상태예요. 화면을 새로 고쳐 주세요", 409);
-}
-
-/** 휴대폰번호 형식인지 (숫자만 남겨 01x 로 시작하는 10~11자리) */
-function isMobileNumber(phone: string | null | undefined): boolean {
-  return /^01[016789]\d{7,8}$/.test((phone ?? "").replace(/[^0-9]/g, ""));
 }
 
 /**
