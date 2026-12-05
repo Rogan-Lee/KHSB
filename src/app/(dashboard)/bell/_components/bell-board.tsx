@@ -95,7 +95,7 @@ function countdown(seconds: number) {
   return `${s}초`;
 }
 
-export function BellBoard() {
+export function BellBoard({ deviceOn = false }: { deviceOn?: boolean }) {
   const [settings, update] = useSettings();
   const [armed, setArmed] = useState(false);
   // 기기 시각(ms). 서버 렌더와 첫 화면에선 비워 둔다(시계는 브라우저에서만 의미가 있다)
@@ -255,7 +255,15 @@ export function BellBoard() {
 
   return (
     <div className="flex flex-col gap-x6">
-      <Section>
+      <Section
+        title="이 화면에서 울리기"
+        description="설치 없이 지금 이 기기의 스피커로 울려요. 화면을 켜 두는 동안만 울려요."
+      >
+        {deviceOn && (
+          <Notice tone="info" className="mb-x4">
+            PC 에서 종을 울리고 있어요. 여기서도 켜면 종이 두 번 울리니 한쪽만 켜 주세요.
+          </Notice>
+        )}
         <div className="flex flex-col gap-x5 md:flex-row md:items-center md:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x2">
@@ -373,7 +381,7 @@ export function BellBoard() {
         </Section>
       </div>
 
-      <Section title="설치 방법">
+      <Section title="이 화면으로 울릴 때">
         <ol className="flex list-decimal flex-col gap-x2 pl-x5 t4-regular text-fg-neutral-muted">
           <li>종을 울릴 기기(데스크 PC나 태블릿)에 블루투스 스피커를 연결하고, &lsquo;들어 보기&rsquo;로 스피커에서 소리가 나는지 확인해요.</li>
           <li>&lsquo;종소리 켜기&rsquo;를 누르고 이 화면을 닫지 않고 둬요. 다른 탭이나 창에 가려져도 울려요.</li>
