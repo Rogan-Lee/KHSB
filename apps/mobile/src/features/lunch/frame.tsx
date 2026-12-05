@@ -17,7 +17,7 @@ import {
 import { ChildChips } from '@/lib/parent-child';
 
 import type { LunchFrameConfig, LunchOrderState } from './adapter';
-import { won, ymdLabel, type LunchView } from './format';
+import { mealCountLabel, slotLabel, won, type LunchView } from './format';
 
 /** 도시락 화면 틀 — 뒤로가기 헤더 + (학부모) 자녀 칩 + 본문 + 하단 CTA */
 export function LunchFrame({
@@ -46,7 +46,7 @@ export function LunchFrame({
   return (
     <Screen
       kind="push"
-      title="점심 도시락"
+      title="도시락"
       backFallback={frame.backFallback}
       onBack={onBack}
       footer={footer}
@@ -64,7 +64,7 @@ export function LunchFrame({
 }
 
 const INTRO: Record<LunchView, string> = {
-  order: '주차를 고르고 먹을 날짜를 선택해 신청해 주세요.',
+  order: '주차를 고르고 날짜별로 중식·석식을 선택해 신청해 주세요.',
   payment: '아래 계좌로 입금한 뒤 ‘입금했어요’를 눌러 주세요.',
   confirmed: '신청이 확정됐어요. 내역을 확인해 주세요.',
 };
@@ -104,7 +104,7 @@ export function LunchIntro({
   );
 }
 
-/** 신청 내역 카드 — 날짜별 메뉴·금액 + 합계 */
+/** 신청 내역 카드 — 날짜·식사별 메뉴·금액 + 합계 */
 export function LunchOrderSummary({
   order,
   totalLabel,
@@ -115,17 +115,19 @@ export function LunchOrderSummary({
   footer?: ReactNode;
 }) {
   return (
-    <Section title={`신청 내역 ${order.items.length}일`}>
-      {/* 날짜 · 메뉴 · 금액 한 줄 — 여러 날을 신청해도 한눈에 */}
+    <Section title={`신청 내역 ${order.items.length}개`} description={mealCountLabel(order.items)}>
+      {/* 날짜·식사 + 메뉴 · 금액 — 같은 날 중식·석식은 두 줄 */}
       <View>
         {order.items.map((it, i) => (
-          <View key={it.date} style={[s.line, i > 0 && s.lineDivider]}>
-            <Text variant="t5-medium" tabular style={{ width: 92 }}>
-              {ymdLabel(it.date).replace(/^(\d+)월 (\d+)일/, '$1/$2')}
-            </Text>
-            <Text variant="t4-regular" color="neutralMuted" numberOfLines={1} style={{ flex: 1 }}>
-              {it.name.replace(/,(?=\S)/g, ', ')}
-            </Text>
+          <View key={`${it.date}:${it.meal}`} style={[s.line, i > 0 && s.lineDivider]}>
+            <View style={{ flex: 1, minWidth: 0, gap: space.x0_5 }}>
+              <Text variant="t5-medium" tabular>
+                {slotLabel(it)}
+              </Text>
+              <Text variant="t4-regular" color="neutralMuted" numberOfLines={1}>
+                {it.menuName.replace(/,(?=\S)/g, ', ')}
+              </Text>
+            </View>
             <Text variant="t5-medium" color="neutralMuted" tabular>
               {won(it.price)}
             </Text>

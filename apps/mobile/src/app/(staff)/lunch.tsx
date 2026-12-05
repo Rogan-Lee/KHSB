@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { Check, ChevronLeft, ChevronRight, MessageSquareText, Utensils } from 'lucide-react-native';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -26,6 +26,8 @@ import {
   space,
   toast,
 } from '@/design';
+import { staffLunchMeals, type LunchMeal } from '@/features/lunch/adapter';
+import { MEAL_LABEL } from '@/features/lunch/format';
 import { errorText, useOptimistic, usePullRefresh } from '@/features/staff-home/hooks';
 import { formatDateKey, kstDateTime, kstTodayKey } from '@/features/staff-home/format';
 import { ListSkeleton, SeatTile, StatSkeleton } from '@/features/staff-home/ui';
@@ -44,7 +46,7 @@ import { useResponsive } from '@/lib/responsive';
 type Tab = 'pickup' | 'requests';
 type PickupFilter = 'all' | 'waiting' | 'done';
 
-/** 점심 도시락 — 날짜별 수령 체크(큰 토글) + 학부모 변경 요청 답변 */
+/** 도시락 — 날짜별·식사별(중식 → 석식) 수령 체크(큰 토글) + 학부모 변경 요청 답변 */
 export default function StaffLunchScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
   const { isTablet } = useResponsive();
@@ -71,16 +73,17 @@ export default function StaffLunchScreen() {
     }
   }
 
-  const items = current?.items ?? [];
+  // 식사별 명단 — 식사가 하나뿐인 날(옛 서버 응답 포함)은 묶음 하나
+  const meals = current ? staffLunchMeals(current) : [];
+  const items = meals.flatMap((m) => m.items);
   const gotCount = items.filter(received).length;
-  const shown = items.filter((it) =>
-    filter === 'waiting' ? !received(it) : filter === 'done' ? received(it) : true
-  );
+  const passes = (it: LunchPickupItem) =>
+    filter === 'waiting' ? !received(it) : filter === 'done' ? received(it) : true;
 
   return (
     <Screen
       kind="push"
-      title="점심 도시락"
+      title="도시락"
       backFallback="/(staff)/(tabs)/menu"
       maxWidth={isTablet ? 720 : undefined}
       refreshing={refreshing}
@@ -142,7 +145,7 @@ export default function StaffLunchScreen() {
             </Stack>
           )
         ) : tab === 'pickup' ? (
-          !current.menu ? (
+          meals.length === 0 ? (
             <Section>
               <EmptyState
                 icon={Utensils}
@@ -152,53 +155,69 @@ export default function StaffLunchScreen() {
             </Section>
           ) : (
             <>
-              <Section
-                title={current.menu.name}
-                description={`${current.menu.price.toLocaleString('ko-KR')}원${current.menu.closed ? ' · 신청 마감' : ''}`}>
-                <Stack gap={space.x3}>
-                  <StatGrid
-                    items={[
-                      { label: '신청', value: current.summary.total },
-                      { label: '수령', value: gotCount, tone: 'positive' },
-                      { label: '남음', value: current.summary.total - gotCount, tone: current.summary.total - gotCount > 0 ? 'brand' : 'neutral' },
-                      { label: '미입금', value: current.summary.unpaid, tone: current.summary.unpaid > 0 ? 'warning' : 'neutral' },
-                    ]}
-                  />
-                  <ProgressBar value={current.summary.total ? gotCount / current.summary.total : 0} tone="ok" />
-                </Stack>
-              </Section>
-
-              {items.length === 0 ? (
-                <Section>
-                  <EmptyState icon={Utensils} title="이날 신청한 학생이 없어요" />
-                </Section>
-              ) : (
-                <>
-                  <ChipGroup>
-                    <Chip size="sm" selected={filter === 'all'} onPress={() => setFilter('all')}>
-                      {`전체 ${items.length}`}
-                    </Chip>
-                    <Chip size="sm" selected={filter === 'waiting'} onPress={() => setFilter('waiting')}>
-                      {`안 받음 ${items.length - gotCount}`}
-                    </Chip>
-                    <Chip size="sm" selected={filter === 'done'} onPress={() => setFilter('done')}>
-                      {`받음 ${gotCount}`}
-                    </Chip>
-                  </ChipGroup>
-                  <Section flush>
-                    {shown.length === 0 ? (
-                      <EmptyState
-                        icon={Check}
-                        title={filter === 'waiting' ? '모두 받아 갔어요' : '아직 받아 간 학생이 없어요'}
-                      />
-                    ) : (
-                      shown.map((it) => (
-                        <PickupRow key={it.id} item={it} received={received(it)} onToggle={() => void toggle(it)} />
-                      ))
-                    )}
-                  </Section>
-                </>
+              {items.length > 0 && (
+                <ChipGroup>
+                  <Chip size="sm" selected={filter === 'all'} onPress={() => setFilter('all')}>
+                    {`전체 ${items.length}`}
+                  </Chip>
+                  <Chip size="sm" selected={filter === 'waiting'} onPress={() => setFilter('waiting')}>
+                    {`안 받음 ${items.length - gotCount}`}
+                  </Chip>
+                  <Chip size="sm" selected={filter === 'done'} onPress={() => setFilter('done')}>
+                    {`받음 ${gotCount}`}
+                  </Chip>
+                </ChipGroup>
               )}
+              {meals.map((m) => {
+                const label = MEAL_LABEL[m.meal];
+                const total = m.items.length;
+                const got = m.items.filter(received).length;
+                const shown = m.items.filter(passes);
+                return (
+                  <Fragment key={m.menu.id}>
+                    <Section
+                      title={`${label} · ${m.menu.menuName}`}
+                      description={`${m.menu.price.toLocaleString('ko-KR')}원${m.menu.closed ? ' · 신청 마감' : ''}`}
+                      action={
+                        <Badge tone={total > 0 && got === total ? 'ok' : 'gray'} size="md">
+                          {`${got} / ${total} 배부`}
+                        </Badge>
+                      }>
+                      <Stack gap={space.x3}>
+                        <StatGrid
+                          items={[
+                            { label: '신청', value: total },
+                            { label: '수령', value: got, tone: 'positive' },
+                            { label: '남음', value: total - got, tone: total - got > 0 ? 'brand' : 'neutral' },
+                            { label: '미입금', value: m.summary.unpaid, tone: m.summary.unpaid > 0 ? 'warning' : 'neutral' },
+                          ]}
+                        />
+                        <ProgressBar value={total ? got / total : 0} tone="ok" />
+                      </Stack>
+                    </Section>
+                    <Section flush={total > 0}>
+                      {total === 0 ? (
+                        <EmptyState icon={Utensils} title={`이날 ${label}을 신청한 학생이 없어요`} />
+                      ) : shown.length === 0 ? (
+                        <EmptyState
+                          icon={Check}
+                          title={filter === 'waiting' ? '모두 받아 갔어요' : '아직 받아 간 학생이 없어요'}
+                        />
+                      ) : (
+                        shown.map((it) => (
+                          <PickupRow
+                            key={it.id}
+                            item={it}
+                            meal={m.meal}
+                            received={received(it)}
+                            onToggle={() => void toggle(it)}
+                          />
+                        ))
+                      )}
+                    </Section>
+                  </Fragment>
+                );
+              })}
             </>
           )
         ) : current.requests.length === 0 ? (
@@ -250,10 +269,12 @@ export default function StaffLunchScreen() {
 
 function PickupRow({
   item,
+  meal,
   received,
   onToggle,
 }: {
   item: LunchPickupItem;
+  meal: LunchMeal;
   received: boolean;
   onToggle: () => void;
 }) {
@@ -284,7 +305,7 @@ function PickupRow({
         onPress={onToggle}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: received }}
-        accessibilityLabel={`${item.studentName} 도시락 ${received ? '받음' : '안 받음'}`}
+        accessibilityLabel={`${item.studentName} ${MEAL_LABEL[meal]} 도시락 ${received ? '받음' : '안 받음'}`}
         pressedBg={received ? color.bg.positiveSolidPressed : color.bg.neutralWeakPressed}
         style={{
           minWidth: 84,

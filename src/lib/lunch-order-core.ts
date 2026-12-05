@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 
-import { isLunchLocked } from "@/lib/lunch-lock";
+import { isLunchItemFrozen, isLunchLocked } from "@/lib/lunch-lock";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { prisma } from "@/lib/prisma";
 import { queueStaffAlert, STAFF_PUSH_ROUTES } from "@/lib/mobile-push";
@@ -14,13 +14,15 @@ import { todayKST } from "@/lib/utils";
 type LunchStudent = { id: string; name: string };
 
 const MAX_MEMO_LEN = 300; // 신청 폼 textarea maxLength 와 동일
-const MAX_MENU_IDS = 100;
+const MAX_MENU_IDS = 200; // 하루 2식(중식·석식) 기준 100일분
 
 /**
  * 학생의 미결제 주문을 선택한 메뉴 목록으로 통째로 교체(신청/수정/취소).
- * - 이미 결제완료된 날짜는 중복 결제 방지를 위해 무시
+ * 메뉴 하나 = (날짜, 식사) 하나. 같은 날 중식·석식을 둘 다 또는 하나만 고를 수 있다.
+ * - 이미 결제완료된 메뉴는 중복 결제 방지를 위해 무시
  * - 선택이 비면 미결제 주문을 삭제(전체 취소)
  * - 가격은 주문 시점 스냅샷으로 저장(이후 메뉴 가격 변경에도 총액 불변)
+ * 반환: count = 신청한 날 수(옛 앱이 "N일 신청"으로 그린다), mealCount = 신청한 도시락 수(중식·석식 따로 셈)
  */
 export async function submitLunchOrderForStudent(
   studentId: string,
@@ -37,7 +39,7 @@ export async function submitLunchOrderForStudent(
     where: { id: { in: menuIds }, closed: false, date: { gte: today } },
   });
 
-  // 이미 결제완료된 주문에 포함된 날짜는 제외
+  // 이미 결제완료된 주문에 포함된 메뉴는 제외
   const paidItems = await prisma.lunchOrderItem.findMany({
     where: { order: { studentId, paidStatus: "PAID" } },
     select: { menuId: true },
@@ -47,11 +49,12 @@ export async function submitLunchOrderForStudent(
   const pending = await prisma.lunchOrder.findFirst({
     where: { studentId, paidStatus: "PENDING" },
     orderBy: { createdAt: "desc" },
-    include: { items: { include: { menu: { select: { date: true } } } } },
+    include: { items: { include: { menu: { select: { date: true, closed: true } } } } },
   });
 
-  // 이미 신청된 항목 중 마감(잠긴)된 주의 날짜는 변경 불가 → 그대로 보존
-  const lockedKeep = (pending?.items ?? []).filter((i) => isLunchLocked(i.menu.date, now));
+  // 이미 신청된 항목 중 마감된 주의 메뉴와, 신청 뒤 운영진이 마감한 메뉴는 변경 불가 → 그대로 보존
+  // (예전엔 마감한 메뉴가 수정 저장 때 조용히 빠졌다)
+  const lockedKeep = (pending?.items ?? []).filter((i) => isLunchItemFrozen(i.menu, now));
   const lockedMenuIds = new Set(lockedKeep.map((i) => i.menuId));
 
   // 새로 선택한 메뉴는 미결제·마감 전 날짜만 반영 (결제완료·보존항목과 중복 제거)
@@ -62,7 +65,7 @@ export async function submitLunchOrderForStudent(
   if (finalMenus.length === 0 && lockedKeep.length === 0) {
     if (pending) await prisma.lunchOrder.delete({ where: { id: pending.id } });
     revalidatePath("/lunch");
-    return { count: 0 };
+    return { count: 0, mealCount: 0 };
   }
 
   const order = pending
@@ -83,7 +86,8 @@ export async function submitLunchOrderForStudent(
   });
 
   revalidatePath("/lunch");
-  return { count: finalMenus.length + lockedKeep.length };
+  const days = new Set([...lockedKeep.map((i) => i.menu.date), ...finalMenus.map((m) => m.date)].map((d) => d.getTime()));
+  return { count: days.size, mealCount: finalMenus.length + lockedKeep.length };
 }
 
 /**

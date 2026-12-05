@@ -61,7 +61,7 @@ export type MobileStudentHome = {
   /** 초기 설문 — 온라인 관리 학생만 (그 외 null) */
   survey: { submitted: boolean; filled: number; total: number } | null;
   points: { balance: number; krw: number };
-  /** 시즌성 신청 — 점심 도시락 메뉴가 열려 있는지, 접수 중인 모의고사 수 */
+  /** 시즌성 신청 — 도시락(중식·석식) 메뉴가 열려 있는지, 접수 중인 모의고사 수 */
   seasonal: { lunchOpen: boolean; examOpenCount: number };
   contentCount: number;
   badges: StudentBadges;

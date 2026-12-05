@@ -138,7 +138,7 @@ export default function ParentMenuScreen() {
       : []),
     {
       href: ROUTES.lunch,
-      label: '점심 도시락',
+      label: '도시락',
       description: sum?.lunch === 'closed' ? '메뉴가 올라오면 신청할 수 있어요' : '주간 메뉴 신청 · 입금 안내',
       icon: Utensils,
       tone: 'warn',

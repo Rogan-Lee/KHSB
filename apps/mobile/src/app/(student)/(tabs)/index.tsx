@@ -315,8 +315,8 @@ function HomeContent({
           <ListRow
             href={LUNCH_ROUTE}
             leading={<IconTile icon={Utensils} tone="warn" />}
-            title="점심 도시락 신청"
-            description="먹을 날짜를 고르고 입금하면 확정돼요"
+            title="도시락 신청"
+            description="날짜별로 중식·석식을 고르고 입금하면 확정돼요"
           />
         )}
         {seasonal.examOpenCount > 0 && (

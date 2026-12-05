@@ -1,4 +1,5 @@
 import { mutateMobileApi } from '@/lib/mobile-api';
+import type { SaveLunchOrderResponse } from '@/features/lunch/adapter';
 import type { ParentLunchResponse } from '@/lib/api/parent-services';
 
 // 학생 도시락 — 웹 학생 포털 /s/[token]/lunch 의 네이티브판. 서버: src/lib/mobile-student-lunch.ts
@@ -11,7 +12,7 @@ export const STUDENT_LUNCH_PATH = BASE;
 export type StudentLunchResponse = ParentLunchResponse;
 
 export function saveStudentLunchOrder(menuIds: string[], memo: string) {
-  return mutateMobileApi<{ count: number }>(`${BASE}/order`, 'PUT', { menuIds, memo });
+  return mutateMobileApi<SaveLunchOrderResponse>(`${BASE}/order`, 'PUT', { menuIds, memo });
 }
 
 export function claimStudentLunchDeposit() {

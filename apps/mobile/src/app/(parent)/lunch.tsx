@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import { EmptyState } from '@/design';
 import { useChildQuery } from '@/features/parent/child-query';
-import type { LunchAdapter, LunchData, LunchFrameConfig } from '@/features/lunch/adapter';
+import type { LunchAdapter, LunchFrameConfig, LunchResponse } from '@/features/lunch/adapter';
 import { LunchFrame } from '@/features/lunch/frame';
 import { LunchFlow } from '@/features/lunch/lunch-flow';
 import {
@@ -34,7 +34,7 @@ function parentLunchAdapter(studentId: string): LunchAdapter {
 export default function ParentLunchScreen() {
   const { selected } = useParentChild();
   const childId = selected?.id ?? null;
-  const query = useChildQuery<LunchData>(childId ? parentServicePaths.lunch(childId) : null, childId);
+  const query = useChildQuery<LunchResponse>(childId ? parentServicePaths.lunch(childId) : null, childId);
   const adapter = useMemo(() => (childId ? parentLunchAdapter(childId) : null), [childId]);
 
   if (!adapter) {

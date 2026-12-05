@@ -1,11 +1,12 @@
 import { z } from "zod";
 
 import type { User } from "@/generated/prisma";
+import { withLegacyLunchName } from "@/lib/lunch-meal";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { getKstDayContext } from "@/lib/mobile-data";
 import { prisma } from "@/lib/prisma";
 
-// 직원 앱 — 점심 도시락 수령(배부) 체크 + 학부모 변경 요청 답변.
+// 직원 앱 — 도시락(중식·석식) 수령(배부) 체크 + 학부모 변경 요청 답변.
 // 웹 /lunch 의 "배부"·"변경 요청" 탭과 같은 데이터·규칙 (actions/lunch.ts setItemReceived · replyLunchChangeRequest).
 
 type StaffUser = Pick<User, "id" | "name" | "role">;
@@ -34,11 +35,13 @@ export async function getMobileStaffLunch(dateParam: string | null) {
   const dateKey = dateParam && DATE_RE.test(dateParam) ? dateParam : today;
   const date = new Date(dateKey); // @db.Date — UTC 자정
 
-  const [menu, prevMenu, nextMenu, requests] = await Promise.all([
-    prisma.lunchMenu.findUnique({
+  const [menus, prevMenu, nextMenu, requests] = await Promise.all([
+    prisma.lunchMenu.findMany({
       where: { date },
+      orderBy: { meal: "asc" }, // enum 선언 순서 = 중식 → 석식
       select: {
         id: true,
+        meal: true,
         name: true,
         price: true,
         closed: true,
@@ -85,23 +88,49 @@ export async function getMobileStaffLunch(dateParam: string | null) {
     }),
   ]);
 
-  const items = (menu?.items ?? [])
-    .map((item) => ({
-      id: item.id,
-      received: item.received,
-      receivedAt: item.receivedAt?.toISOString() ?? null,
-      paid: item.order.paidStatus === "PAID",
-      depositClaimed: !!item.order.depositClaimedAt,
-      memo: item.order.memo,
-      studentId: item.order.student.id,
-      studentName: item.order.student.name,
-      grade: item.order.student.grade,
-      seat: item.order.student.seat,
-    }))
-    .sort(
-      (a, b) =>
-        compareSeat(a.seat, b.seat) || a.studentName.localeCompare(b.studentName, "ko"),
-    );
+  // 식사별 명단 — 그날 메뉴가 등록된 식사만, 중식 → 석식
+  const meals = menus.map((menu) => {
+    const items = menu.items
+      .map((item) => ({
+        id: item.id,
+        meal: menu.meal,
+        received: item.received,
+        receivedAt: item.receivedAt?.toISOString() ?? null,
+        paid: item.order.paidStatus === "PAID",
+        depositClaimed: !!item.order.depositClaimedAt,
+        memo: item.order.memo,
+        studentId: item.order.student.id,
+        studentName: item.order.student.name,
+        grade: item.order.student.grade,
+        seat: item.order.student.seat,
+      }))
+      .sort(
+        (a, b) =>
+          compareSeat(a.seat, b.seat) || a.studentName.localeCompare(b.studentName, "ko"),
+      );
+    return {
+      meal: menu.meal,
+      // name 은 옛 앱 표시용(석식이면 "[석식] " 접두), 원래 이름은 menuName
+      menu: withLegacyLunchName({
+        id: menu.id,
+        meal: menu.meal,
+        name: menu.name,
+        price: menu.price,
+        closed: menu.closed,
+      }),
+      items,
+      summary: {
+        total: items.length,
+        received: items.filter((i) => i.received).length,
+        paid: items.filter((i) => i.paid).length,
+        unpaid: items.filter((i) => !i.paid).length,
+      },
+    };
+  });
+  // 옛 앱 호환 — 식사 구분을 아는 앱만 남으면 제거.
+  // 옛 앱은 하루에 명단 하나(menu·items·summary)만 그린다. 그날 첫 식사(중식, 중식이 없는 날은 석식)의 명단을 준다.
+  // 중식·석식이 둘 다 있는 날의 석식 명단은 옛 앱에 보이지 않는다 — 새 앱은 meals 를 쓴다.
+  const first = meals[0] ?? null;
 
   // 미처리(답변 없음) 먼저, 그다음 최신순 — 웹 RequestsTab 과 같은 정렬
   const sortedRequests = [...requests].sort((a, b) => {
@@ -116,14 +145,10 @@ export async function getMobileStaffLunch(dateParam: string | null) {
     isToday: dateKey === today,
     prevDate: prevMenu ? ymd(prevMenu.date) : null,
     nextDate: nextMenu ? ymd(nextMenu.date) : null,
-    menu: menu ? { id: menu.id, name: menu.name, price: menu.price, closed: menu.closed } : null,
-    items,
-    summary: {
-      total: items.length,
-      received: items.filter((i) => i.received).length,
-      paid: items.filter((i) => i.paid).length,
-      unpaid: items.filter((i) => !i.paid).length,
-    },
+    menu: first?.menu ?? null,
+    items: first?.items ?? [],
+    summary: first?.summary ?? { total: 0, received: 0, paid: 0, unpaid: 0 },
+    meals,
     requests: sortedRequests.map((r) => ({
       id: r.id,
       message: r.message,

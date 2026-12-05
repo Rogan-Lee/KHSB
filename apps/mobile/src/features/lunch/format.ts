@@ -1,4 +1,4 @@
-import type { LunchData, LunchMenu } from './adapter';
+import type { LunchData, LunchMeal, LunchMenu } from './adapter';
 
 // 도시락 신청 — 웹 src/components/lunch/lunch-order-form.tsx 와 같은 계산 규칙.
 // 날짜는 KST 기준, Intl 없이 계산(기기 로캘·타임존과 무관). 메뉴 날짜는 KST 달력일(UTC 자정).
@@ -30,6 +30,39 @@ export function mdLabel(ymd: string) {
 /** "YYYY-MM-DD" → "월" */
 export function dowLabel(ymd: string) {
   return DOW_KO[new Date(`${ymd}T00:00:00Z`).getUTCDay()];
+}
+
+// ─── 식사(중식·석식) — 서버 src/lib/lunch-meal.ts 와 같은 라벨·순서 ───
+
+/** 배열 순서가 곧 정렬 순서 — 같은 날은 중식 → 석식 */
+export const MEALS: LunchMeal[] = ['LUNCH', 'DINNER'];
+export const MEAL_LABEL: Record<LunchMeal, string> = { LUNCH: '중식', DINNER: '석식' };
+
+/** 날짜 → 식사(중식 → 석식) 순 */
+export function compareSlot(a: { date: string; meal: LunchMeal }, b: { date: string; meal: LunchMeal }) {
+  return a.date.localeCompare(b.date) || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal);
+}
+
+/** "중식 3 · 석식 2" — 없는 식사는 뺀다. 줄이 없으면 빈 문자열 */
+export function mealCountLabel(rows: { meal: LunchMeal }[]) {
+  return MEALS.map((meal) => ({ meal, n: rows.filter((r) => r.meal === meal).length }))
+    .filter(({ n }) => n > 0)
+    .map(({ meal, n }) => `${MEAL_LABEL[meal]} ${n}`)
+    .join(' · ');
+}
+
+/** 내역 한 줄의 제목 — "12월 28일 (월) · 석식" */
+export function slotLabel(row: { date: string; meal: LunchMeal }) {
+  return `${ymdLabel(row.date)} · ${MEAL_LABEL[row.meal]}`;
+}
+
+/** 화면 낭독용 한 줄 — "12월 28일 월요일 석식 김치찌개 7,000원, 선택됨" */
+export function menuSpokenLabel(
+  menu: Pick<LunchMenu, 'date' | 'meal' | 'menuName' | 'price'>,
+  status?: '선택됨' | '결제 완료' | '마감',
+) {
+  const base = `${ymdLabel(menu.date, false)} ${dowLabel(menu.date)}요일 ${MEAL_LABEL[menu.meal]} ${menu.menuName} ${won(menu.price)}`;
+  return status ? `${base}, ${status}` : base;
 }
 
 /** ISO → "9월 25일 14:03" (올해가 아니면 연도 포함) */
