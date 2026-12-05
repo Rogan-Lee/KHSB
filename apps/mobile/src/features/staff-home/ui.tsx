@@ -18,7 +18,7 @@ import {
 } from '@/design';
 import type { CalendarEventView, MentorShift } from '@/lib/api/staff-home';
 
-// 직원 홈·일정·점심·인수인계 화면이 같이 쓰는 작은 조각들 (SEED 키트 위에 조립).
+// 직원 홈·일정·도시락·인수인계 화면이 같이 쓰는 작은 조각들 (SEED 키트 위에 조립).
 
 // ─── 바로가기 타일 ───────────────────────────────────────────────────
 

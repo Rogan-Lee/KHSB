@@ -135,7 +135,7 @@ function buildPriorities(p: StaffTodayResponse['priorities'], caps: StaffCapabil
         key: 'lunch',
         icon: Utensils,
         tone: 'warn',
-        title: '점심 변경 요청',
+        title: '도시락 변경 요청',
         description: '학부모 요청에 반영 내용을 답해 주세요',
         count: p.lunchRequests,
         href: route('/(staff)/lunch?tab=requests'),

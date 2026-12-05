@@ -99,11 +99,11 @@ export function LunchConfirmedView({
           <>
             <Section
               title="변경이 필요하신가요?"
-              description="날짜·메뉴 변경, 취소 등 요청을 남기면 관리자가 확인 후 처리해 드려요.">
+              description="날짜·식사 변경, 취소 등 요청을 남기면 관리자가 확인 후 처리해 드려요.">
               <TextField
                 value={msg}
                 onChangeText={setMsg}
-                placeholder="예: 7월 15일 신청을 취소하고 싶어요."
+                placeholder="예: 7월 15일 석식을 취소하고 싶어요."
                 accessibilityLabel="변경 요청 내용"
                 multiline
                 minHeight={104}

@@ -1,3 +1,4 @@
+import type { LunchResponse, SaveLunchOrderResponse } from '@/features/lunch/adapter';
 import type { ParentTuitionSummary } from '@/lib/api/parent-tuition';
 import type { VocabDeferral, VocabDeferralInput } from '@/lib/api/student-learning';
 import type { NetworkRequestKind, RequestStatus } from '@/lib/api/student-life';
@@ -40,35 +41,11 @@ export type ParentServicesSummary = {
 
 // ─── 도시락 ─────────────────────────────────────────────────────────
 
-export type LunchMenu = { id: string; date: string; name: string; price: number; locked: boolean };
-export type LunchOrderLine = { date: string; name: string; price: number };
-export type LunchOrderState = { total: number; items: LunchOrderLine[]; depositClaimed: boolean };
-export type LunchChangeThread = {
-  id: string;
-  message: string;
-  reply: string | null;
-  repliedByName: string | null;
-  createdAt: string;
-  repliedAt: string | null;
-};
-
-export type ParentLunchResponse = {
-  studentName: string;
-  menus: LunchMenu[];
-  pendingMenuIds: string[];
-  pendingMemo: string;
-  paidMenuIds: string[];
-  /** 입금 대기 중인 주문 */
-  pending: LunchOrderState | null;
-  /** 입금 확인 완료된 최신 주문 */
-  confirmed: LunchOrderState | null;
-  changeRequests: LunchChangeThread[];
-  bankInfo: string | null;
-  guideText: string | null;
-};
+// 응답 타입과 화면용 변환(normalizeLunch)은 features/lunch/adapter.ts 에 있다.
+export type ParentLunchResponse = LunchResponse;
 
 export function saveLunchOrder(studentId: string, menuIds: string[], memo: string) {
-  return mutateMobileApi<{ count: number }>(`${BASE}/lunch/order`, 'PUT', { studentId, menuIds, memo });
+  return mutateMobileApi<SaveLunchOrderResponse>(`${BASE}/lunch/order`, 'PUT', { studentId, menuIds, memo });
 }
 
 export function claimLunchDeposit(studentId: string) {
