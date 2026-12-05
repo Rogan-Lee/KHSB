@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition, useEffect, useId } from "react";
+import { Fragment, useState, useTransition, useEffect, useId } from "react";
 import { useStickyState } from "@/hooks/use-sticky-state";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { cn, matchesSearch } from "@/lib/utils";
+import { compareOpenTodos } from "@/lib/todo-order";
 import { useDraft } from "@/hooks/use-draft";
 import {
   Plus, Pencil, Trash2, AlertTriangle, ChevronDown, ChevronUp, History, CheckCircle2, ListTodo,
@@ -110,6 +111,17 @@ function isOverdue(d: Date | null, done: boolean) {
   if (!d || done) return false;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   return new Date(d) < today;
+}
+
+/** 진행 중 목록의 구획 — 기한이 가까운 순 정렬 위에 소제목으로 끊는다 */
+function dueGroup(todo: { dueDate: Date | null; category: string | null }): string {
+  if (todo.category === "루틴") return "루틴";
+  if (!todo.dueDate) return "기한 없음";
+  if (isOverdue(todo.dueDate, false)) return "기한 지남";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.floor((new Date(todo.dueDate).getTime() - today.getTime()) / 86_400_000);
+  if (days <= 0) return "오늘";
+  return days <= 7 ? "일주일 안" : "그 뒤";
 }
 
 // ── 폼 ────────────────────────────────────────────────────────────────────────
@@ -300,7 +312,7 @@ function TodoRow({
   onToggle: (id: string) => void; onEdit: (t: Todo) => void; onDelete: (id: string) => void;
   onShowHistory: (t: Todo) => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const overdue = isOverdue(todo.dueDate, todo.isCompleted);
   const canEdit = isStaffRole(currentUserRole); // 전체 스태프 편집 가능
   const canDelete = todo.authorId === currentUserId || isFullAccessRole(currentUserRole);
@@ -353,11 +365,13 @@ function TodoRow({
           )}
         </div>
 
-        {/* 상세 내용 */}
-        {expanded && todo.content && (
-          <p className="mt-x2 whitespace-pre-wrap rounded-r2 bg-bg-layer-fill px-x3 py-x2 t3-regular text-fg-neutral-muted">
-            {todo.content}
-          </p>
+        {/* 상세 내용 — 접힌 상태에선 두 줄만(완료한 일은 숨김), 펼치면 전문 */}
+        {todo.content && (expanded || !todo.isCompleted) && (
+          <div className="mt-x2 rounded-r2 bg-bg-layer-fill px-x3 py-x2">
+            <p className={cn("whitespace-pre-wrap t3-regular text-fg-neutral-muted", !expanded && "line-clamp-2")}>
+              {todo.content}
+            </p>
+          </div>
         )}
       </div>
 
@@ -409,12 +423,8 @@ function TodoRow({
 }
 
 // ── 메인 컴포넌트 ─────────────────────────────────────────────────────────────
-const ROLE_FILTER_STORAGE_KEY = "todo-role-filter";
-type RoleFilter = "ALL" | "STAFF" | "MENTOR";
 
-function isRoleFilter(v: string | null): v is RoleFilter {
-  return v === "ALL" || v === "STAFF" || v === "MENTOR";
-}
+type RoleFilter = "ALL" | "STAFF" | "MENTOR";
 
 export function TodoManager({ initialTodos, initialHiddenCompleted = [], staffList, currentUserId, currentUserRole, initialTemplates }: Props) {
   const [todos, setTodos] = useState<Todo[]>(initialTodos);
@@ -432,23 +442,11 @@ export function TodoManager({ initialTodos, initialHiddenCompleted = [], staffLi
   const [formCategory, setFormCategory] = useState<string | undefined>(undefined);
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [showCompleted, setShowCompleted] = useStickyState("todos:showCompleted", true);
+  const [showCompleted, setShowCompleted] = useStickyState("todos:showCompleted", false);
   const [query, setQuery] = useStickyState("todos:query", "");
   const [historyTodo, setHistoryTodo] = useState<Todo | null>(null);
-  // 대상 역할 필터 (전체 / 운영 / 멘토). localStorage 영속.
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(ROLE_FILTER_STORAGE_KEY);
-      // 마운트 후 브라우저 저장값으로 한 번 맞춘다(SSR 과 첫 렌더를 일치시키기 위해 effect 에서 읽음)
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (isRoleFilter(saved)) setRoleFilter(saved);
-    } catch { /* ignore */ }
-  }, []);
-  function changeRoleFilter(next: RoleFilter) {
-    setRoleFilter(next);
-    try { localStorage.setItem(ROLE_FILTER_STORAGE_KEY, next); } catch { /* ignore */ }
-  }
+  // 대상 역할 필터 (전체 / 운영 / 멘토) — 다른 목록 필터와 같이 탭을 닫기 전까지 유지
+  const [roleFilter, changeRoleFilter] = useStickyState<RoleFilter>("todos:roleFilter", "ALL");
 
   // 클라이언트 필터: null/legacy 는 항상 매치, ALL 도 항상 매치
   function matchesRole(t: { targetRole?: string | null }): boolean {
@@ -461,7 +459,12 @@ export function TodoManager({ initialTodos, initialHiddenCompleted = [], staffLi
     matchesRole(t) && matchesSearch(query, t.title, t.content, t.assigneeName, t.authorName),
   );
 
-  const pending = visibleTodos.filter((t) => !t.isCompleted);
+  // 화면에서 추가·수정한 일도 제자리에 오도록 서버와 같은 기준으로 다시 정렬 (루틴 먼저 → 기한 가까운 순)
+  const pending = visibleTodos
+    .filter((t) => !t.isCompleted)
+    .sort((a, b) => Number(b.category === "루틴") - Number(a.category === "루틴") || compareOpenTodos(a, b));
+  const groupCounts = new Map<string, number>();
+  for (const t of pending) groupCounts.set(dueGroup(t), (groupCounts.get(dueGroup(t)) ?? 0) + 1);
   const completed = visibleTodos.filter((t) => t.isCompleted);
   const overdue = visibleTodos.filter((t) => !t.isCompleted && isOverdue(t.dueDate, false));
   // 완료 개수 = 불러온 완료 + 아직 안 불러온 완료(같은 역할 필터 기준)
@@ -640,7 +643,20 @@ export function TodoManager({ initialTodos, initialHiddenCompleted = [], staffLi
                 />
               ) : (
                 <ul className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
-                  {pending.map(renderTodoRow)}
+                  {pending.map((todo, i) => {
+                    const group = dueGroup(todo);
+                    return (
+                      <Fragment key={todo.id}>
+                        {(i === 0 || dueGroup(pending[i - 1]) !== group) && (
+                          <li className="flex items-center gap-x1_5 bg-bg-layer-fill px-x5 py-x1_5 t3-bold text-fg-neutral-subtle">
+                            <span className={cn(group === "기한 지남" && "text-fg-critical")}>{group}</span>
+                            <span className="tabular-nums">{groupCounts.get(group)}</span>
+                          </li>
+                        )}
+                        {renderTodoRow(todo)}
+                      </Fragment>
+                    );
+                  })}
                 </ul>
               )}
             </Section>
