@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell as BellIcon, BellOff, Volume2 } from "lucide-react";
+import { Bell as BellIcon, BellOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Switch } from "seed-design/ui/switch";
 import { toast } from "sonner";
@@ -8,10 +8,12 @@ import { toast } from "sonner";
 import { getServerNow } from "@/actions/bell";
 import { Notice, Section, StatusBadge } from "@/components/backoffice/ui";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_BELL_SOUND } from "@/lib/bell-sounds";
 import { bellsFor, isVacationDay, periodsFor, type Bell } from "@/lib/class-periods";
 import { cn } from "@/lib/utils";
 
-import { hum, scheduleChime, type ChimeKind } from "./chime";
+import { hum, scheduleChime } from "./chime";
+import { RepeatRow, SoundRow } from "./sound-select";
 
 // 교시 종소리 — 스피커에 연결한 기기에서 이 화면을 켜 두면 교시 시작·끝에 종이 울린다.
 // 종 시각 계산과 소리는 모두 이 화면(브라우저) 안에서 한다 → 로그인이 풀리거나 서버가 새로 배포돼도 계속 울린다.
@@ -33,7 +35,15 @@ function kst(ms: number) {
 
 // ─── 설정 — 이 기기의 스피커에 맞춘 값이라 브라우저를 껐다 켜도 남아야 한다(localStorage) ───
 
-const DEFAULTS = { start: true, end: true, volume: 80, keepAwake: true };
+const DEFAULTS = {
+  start: true,
+  end: true,
+  volume: 80,
+  keepAwake: true,
+  startSound: DEFAULT_BELL_SOUND,
+  endSound: DEFAULT_BELL_SOUND,
+  repeat: 1,
+};
 type Settings = typeof DEFAULTS;
 
 const SETTINGS_KEY = "bell:settings";
@@ -95,7 +105,7 @@ function countdown(seconds: number) {
   return `${s}초`;
 }
 
-export function BellBoard() {
+export function BellBoard({ deviceOn = false }: { deviceOn?: boolean }) {
   const [settings, update] = useSettings();
   const [armed, setArmed] = useState(false);
   // 기기 시각(ms). 서버 렌더와 첫 화면에선 비워 둔다(시계는 브라우저에서만 의미가 있다)
@@ -176,7 +186,8 @@ export function BellBoard() {
         if (wait < 0 || wait > LOOKAHEAD_SECONDS) continue;
         const key = `${date} ${bell.time} ${bell.kind}`;
         if (scheduled.has(key)) continue;
-        scheduled.set(key, scheduleChime(ctx, out, bell.kind, ctx.currentTime + wait));
+        const sound = bell.kind === "start" ? settings.startSound : settings.endSound;
+        scheduled.set(key, scheduleChime(ctx, out, sound, bell.kind, ctx.currentTime + wait, settings.repeat));
       }
       // 지난 날짜의 예약 기록은 버린다 (이미 울린 것 — 화면을 몇 달 켜 둬도 쌓이지 않게)
       for (const key of scheduled.keys()) if (!key.startsWith(date)) scheduled.delete(key);
@@ -188,7 +199,7 @@ export function BellBoard() {
       scheduled.forEach((cancel) => cancel());
       scheduled.clear();
     };
-  }, [armed, settings.start, settings.end]);
+  }, [armed, settings.start, settings.end, settings.startSound, settings.endSound, settings.repeat]);
 
   // 스피커 절전 방지 — 들리지 않는 소리를 계속 보낸다
   useEffect(() => {
@@ -231,18 +242,6 @@ export function BellBoard() {
     }
   }
 
-  async function preview(kind: ChimeKind) {
-    try {
-      const ctx = await ensureAudio();
-      if (outRef.current) {
-        outRef.current.gain.value = settings.volume / 100;
-        scheduleChime(ctx, outRef.current, kind, ctx.currentTime + 0.1);
-      }
-    } catch {
-      toast.error("소리를 내지 못했어요. 이 기기의 소리 출력을 확인해 주세요");
-    }
-  }
-
   const now = deviceNow === null ? null : kst(deviceNow + offset);
   const bells = now ? bellsFor(now.date) : [];
   const enabled = (bell: Bell) => (bell.kind === "start" ? settings.start : settings.end);
@@ -255,7 +254,15 @@ export function BellBoard() {
 
   return (
     <div className="flex flex-col gap-x6">
-      <Section>
+      <Section
+        title="이 화면에서 울리기"
+        description="설치 없이 지금 이 기기의 스피커로 울려요. 화면을 켜 두는 동안만 울려요."
+      >
+        {deviceOn && (
+          <Notice tone="info" className="mb-x4">
+            PC 에서 종을 울리고 있어요. 여기서도 켜면 종이 두 번 울리니 한쪽만 켜 주세요.
+          </Notice>
+        )}
         <div className="flex flex-col gap-x5 md:flex-row md:items-center md:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x2">
@@ -322,10 +329,6 @@ export function BellBoard() {
         <Section title="설정" description="이 기기에만 저장돼요." flush>
           <div className="divide-y divide-stroke-neutral-muted border-t border-stroke-neutral-muted">
             <SettingRow title="교시 시작 종" description="교시가 시작할 때 울려요.">
-              <Button variant="ghost" onClick={() => preview("start")}>
-                <Volume2 />
-                들어 보기
-              </Button>
               <Switch
                 size="24"
                 checked={settings.start}
@@ -334,10 +337,6 @@ export function BellBoard() {
               />
             </SettingRow>
             <SettingRow title="교시 끝 종" description="교시가 끝나고 쉬는 시간이 시작할 때 울려요.">
-              <Button variant="ghost" onClick={() => preview("end")}>
-                <Volume2 />
-                들어 보기
-              </Button>
               <Switch
                 size="24"
                 checked={settings.end}
@@ -345,6 +344,21 @@ export function BellBoard() {
                 inputProps={{ "aria-label": "교시 끝 종" }}
               />
             </SettingRow>
+            <SoundRow
+              kind="start"
+              value={settings.startSound}
+              volume={settings.volume}
+              repeat={settings.repeat}
+              onChange={(id) => update({ startSound: id })}
+            />
+            <SoundRow
+              kind="end"
+              value={settings.endSound}
+              volume={settings.volume}
+              repeat={settings.repeat}
+              onChange={(id) => update({ endSound: id })}
+            />
+            <RepeatRow value={settings.repeat} onChange={(repeat) => update({ repeat })} />
             <SettingRow title="음량" description="스피커 음량은 스피커와 기기에서도 맞춰 주세요.">
               <input
                 type="range"
@@ -373,7 +387,7 @@ export function BellBoard() {
         </Section>
       </div>
 
-      <Section title="설치 방법">
+      <Section title="이 화면으로 울릴 때">
         <ol className="flex list-decimal flex-col gap-x2 pl-x5 t4-regular text-fg-neutral-muted">
           <li>종을 울릴 기기(데스크 PC나 태블릿)에 블루투스 스피커를 연결하고, &lsquo;들어 보기&rsquo;로 스피커에서 소리가 나는지 확인해요.</li>
           <li>&lsquo;종소리 켜기&rsquo;를 누르고 이 화면을 닫지 않고 둬요. 다른 탭이나 창에 가려져도 울려요.</li>
