@@ -35,3 +35,22 @@ export function resolveParentInviteTargets(
   }
   return { studentIds, relation };
 }
+
+/**
+ * 학부모 초대 발급 단위 — 학부모 전화번호가 같은 학생(형제·자매)끼리 한 묶음, 묶음마다 링크 하나.
+ * 번호가 비어 있으면 학생마다 따로. 고른 순서를 지킨다.
+ * 서로 다른 가정의 학생이 한 링크에 묶이면 그 링크로 가입한 학부모가 남의 자녀까지 보게 된다.
+ */
+export function groupStudentsByParentPhone<
+  T extends { id: string; parentPhone: string | null },
+>(students: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const student of students) {
+    const phone = (student.parentPhone ?? "").replace(/\D/g, "");
+    const key = phone || `id:${student.id}`;
+    const group = groups.get(key);
+    if (group) group.push(student);
+    else groups.set(key, [student]);
+  }
+  return Array.from(groups.values());
+}
