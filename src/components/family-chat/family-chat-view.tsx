@@ -8,6 +8,7 @@ import { MessagesSquare } from "lucide-react";
 import { getFamilyChat, sendFamilyChatMessage } from "@/actions/family-chat";
 import type { FamilyChatMessageView } from "@/lib/family-chat";
 import { EmptyState } from "@/components/backoffice/ui";
+import { NoticeCard } from "@/components/family-chat/notice-card";
 import { ChatBubble } from "@/components/online/chat/chat-bubble";
 import { ChatComposer } from "@/components/online/chat/chat-composer";
 import { dayKey, dayLabel, pollSince } from "@/components/online/chat/chat-view";
@@ -198,6 +199,7 @@ function MessageStack({ items }: { items: FamilyChatMessageView[] }) {
               showAvatar={!sameAsPrev}
               showTime={!sameAsNext}
               authorLabel={m.senderName}
+              card={m.card ? <NoticeCard card={m.card} /> : undefined}
             />
           </div>
         );
