@@ -30,6 +30,7 @@ import {
   setWaitlistStatus,
   cancelWaitlist,
   addWaitlistEvent,
+  draftWaitlistReply,
   createStaffWaitlistEntry,
   updateWaitlistEntry,
   saveWaitlistGuide,
@@ -198,12 +199,14 @@ export function WaitlistAdmin({
   branches,
   entries,
   students,
+  aiEnabled,
 }: {
   seenSince: string; // 이 직원이 직전에 화면을 연 시각 — 그 뒤에 들어온 건이 "새"
   now: string; // 서버 시각 — "3일 전" 표시를 서버·브라우저가 같게
   branches: Branch[];
   entries: Entry[];
   students: StudentLite[];
+  aiEnabled: boolean; // 문의 답변 AI 를 켰을 때만 상세에 "AI 답변 초안"이 보인다
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -278,10 +281,10 @@ export function WaitlistAdmin({
         </TabsList>
 
         <TabsContent value="INQUIRY">
-          <EntriesTab kind="INQUIRY" entries={inquiries} branches={branches} positionOf={positionOf} isNew={isNew} now={now} run={run} pending={pending} />
+          <EntriesTab kind="INQUIRY" entries={inquiries} branches={branches} positionOf={positionOf} isNew={isNew} now={now} aiEnabled={aiEnabled} run={run} pending={pending} />
         </TabsContent>
         <TabsContent value="WAITLIST">
-          <EntriesTab kind="WAITLIST" entries={waitlist} branches={branches} positionOf={positionOf} isNew={isNew} now={now} run={run} pending={pending} />
+          <EntriesTab kind="WAITLIST" entries={waitlist} branches={branches} positionOf={positionOf} isNew={isNew} now={now} aiEnabled={aiEnabled} run={run} pending={pending} />
         </TabsContent>
         <TabsContent value="branches">
           <BranchesTab branches={branches} entries={entries} students={students} run={run} pending={pending} />
@@ -437,6 +440,7 @@ function EntriesTab({
   positionOf,
   isNew,
   now,
+  aiEnabled,
   run,
   pending,
 }: {
@@ -446,6 +450,7 @@ function EntriesTab({
   positionOf: (e: Entry) => number;
   isNew: (e: Entry) => boolean;
   now: string;
+  aiEnabled: boolean;
   run: Run;
   pending: boolean;
 }) {
@@ -703,6 +708,7 @@ function EntriesTab({
           position={positionOf(open)}
           isNew={isNew(open)}
           now={now}
+          aiEnabled={aiEnabled}
           actions={actions}
           run={run}
           pending={pending}
@@ -844,6 +850,7 @@ function EntrySheet({
   position,
   isNew,
   now,
+  aiEnabled,
   actions,
   run,
   pending,
@@ -854,6 +861,7 @@ function EntrySheet({
   position: number;
   isNew: boolean;
   now: string;
+  aiEnabled: boolean;
   actions: EntryActions;
   run: Run;
   pending: boolean;
@@ -902,6 +910,7 @@ function EntrySheet({
             ) : (
               <p className="t4-regular text-fg-placeholder">남긴 내용이 없어요</p>
             )}
+            {aiEnabled && e.note?.trim() && <ReplyDraft key={e.id} id={e.id} />}
           </section>
 
           <section className="flex flex-col gap-x2">
@@ -969,6 +978,68 @@ function EntrySheet({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** AI 답변 초안 — 보낼 채널이 없어 복사해서 카톡·문자로 보낸다. 저장하지 않는다 */
+function ReplyDraft({ id }: { id: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+
+  async function write() {
+    setWriting(true);
+    try {
+      const res = await draftWaitlistReply(id);
+      if (res.ok) setDraft(res.data ?? "");
+      else toast.error(res.error);
+    } catch {
+      toast.error("초안을 만들지 못했어요. 직접 적어 주세요");
+    } finally {
+      setWriting(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(draft ?? "");
+      toast.success("답변을 복사했어요");
+    } catch {
+      toast.error("복사 실패 — 브라우저 권한을 확인하세요");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-x2">
+      {draft !== null && (
+        <FormField
+          label="답변 초안"
+          htmlFor="waitlist-reply-draft"
+          hint="복사해서 카톡·문자로 보내세요. 보내기 전에 내용을 꼭 확인해 주세요."
+        >
+          {/* t5(16px) — 휴대폰에서 눌렀을 때 화면이 확대되지 않게. 내용 길이만큼 늘어나 한눈에 읽힌다 */}
+          <Textarea
+            id="waitlist-reply-draft"
+            value={draft}
+            onChange={(ev) => setDraft(ev.target.value)}
+            onFocus={(ev) => ev.currentTarget.scrollIntoView({ block: "nearest" })}
+            rows={6}
+            autoComplete="off"
+            className="field-sizing-content resize-none t5-regular"
+          />
+        </FormField>
+      )}
+      <div className="flex justify-end gap-x2">
+        <Button variant={draft === null ? "secondary" : "ghost"} disabled={writing} onClick={write}>
+          {writing ? "쓰는 중…" : draft === null ? "AI 답변 초안" : "다시 쓰기"}
+        </Button>
+        {draft !== null && (
+          <Button variant="secondary" disabled={!draft.trim()} onClick={copy}>
+            <Copy />
+            복사
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

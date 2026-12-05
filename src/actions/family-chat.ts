@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import {
+  draftFamilyReply,
   getFamilyMembers,
   getFamilyThread,
   listFamilyChatsForStaff,
@@ -42,4 +43,10 @@ export async function sendFamilyChatMessage(params: {
   await sendFamilyMessage(params.studentId, viewer, params);
   revalidatePath("/family-chat");
   return { ok: true };
+}
+
+/** 답변 초안 (AI) — 아직 답하지 않은 학생·학부모 글에 쓴다. 꺼져 있거나 답할 글이 없으면 null */
+export async function draftFamilyChatReply(params: { studentId: string }) {
+  const viewer = await requireStaffViewer();
+  return draftFamilyReply(params.studentId, viewer.id);
 }

@@ -181,6 +181,8 @@ export type ParentInquiry = {
   checkedAt: string | null;
   /** 이 문의로 학생에게 전달한 지시 (구버전 서버는 필드가 없다) */
   instructions?: { content: string; sentAt: string; ackedAt: string | null }[];
+  /** 운영진·AI 안내 답장 — by 는 "운영진" 또는 "AI 안내" (구버전 서버는 필드가 없다) */
+  reply?: { content: string; repliedAt: string | null; by: string } | null;
 };
 
 export type ParentInquiriesResponse = { studentName: string; items: ParentInquiry[] };

@@ -17,6 +17,7 @@ import {
   MessageCircle,
   MessageCircleHeart,
   MessageSquare,
+  MessageSquareReply,
   NotebookText,
   Podcast,
   Receipt,
@@ -137,6 +138,8 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       { href: "/family-chat", label: "가족 톡방", icon: MessageCircleHeart },
+      // 시설 안내·AI 답변 설정 — 원장급만 (페이지 가드·저장 액션과 같음)
+      { href: "/inquiry-reply", label: "문의 자동 답변", icon: MessageSquareReply, show: isFullAccess },
       { href: "/messages", label: "카카오 발송", icon: MessageCircle, feature: "kakao-messages" },
     ],
   },

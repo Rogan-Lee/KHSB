@@ -1235,6 +1235,10 @@ model Communication {
   createdByName String
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
+  // 학부모 문의(PARENT_REQUEST)에 운영진이 남긴 답장 — 학부모 앱 문의 목록에 보인다. repliedByName 이 "AI 안내" 면 자동 답장
+  reply         String?
+  repliedAt     DateTime?
+  repliedByName String?
 
   instructions StudentInstruction[]
 }

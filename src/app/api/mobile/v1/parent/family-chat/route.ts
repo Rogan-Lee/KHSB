@@ -1,6 +1,6 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 
-import { getFamilyMembers, getFamilyThread, sendFamilyMessage } from "@/lib/family-chat";
+import { autoReplyFamilyMessage, getFamilyMembers, getFamilyThread, sendFamilyMessage } from "@/lib/family-chat";
 import { mobileApiErrorResponse, mobileJson } from "@/lib/mobile-auth";
 import { requireParentChildFromBody, requireParentChildFromQuery } from "@/lib/mobile-parent-services";
 
@@ -26,9 +26,9 @@ export async function POST(request: NextRequest) {
   try {
     const { parent, child, body } = await requireParentChildFromBody(request);
     const b = body as { content?: unknown; attachments?: unknown };
-    return mobileJson(
-      await sendFamilyMessage(child.id, { kind: "PARENT", id: parent.authUserId }, b),
-    );
+    const sent = await sendFamilyMessage(child.id, { kind: "PARENT", id: parent.authUserId }, b);
+    after(() => autoReplyFamilyMessage(child.id, sent.id));
+    return mobileJson(sent);
   } catch (error) {
     return mobileApiErrorResponse(error);
   }
