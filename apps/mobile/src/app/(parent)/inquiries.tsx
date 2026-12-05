@@ -33,7 +33,8 @@ export default function ParentInquiriesScreen() {
   const { isTablet } = useResponsive();
   const childId = selected?.id ?? null;
   const q = useChildQuery<ParentInquiriesResponse>(childId ? parentServicePaths.inquiries(childId) : null, childId);
-  const data = q.data;
+  // 지도 요청은 전용 화면(/(parent)/guidance)에서 본다 — 서버는 종류 구분 없이 다 내려 준다
+  const items = q.data?.items.filter((it) => it.kind !== 'GUIDE');
 
   let body;
   if (!selected || !childId) {
@@ -54,7 +55,7 @@ export default function ParentInquiriesScreen() {
         <Notice tone="gray" icon={Phone}>
           급한 연락(당일 결석·조퇴 등)은 독서실로 바로 전화해 주세요.
         </Notice>
-        {!data || q.isLoading ? (
+        {!items || q.isLoading ? (
           q.error ? (
             <ErrorState message={q.error} onRetry={q.retry} />
           ) : (
@@ -66,14 +67,14 @@ export default function ParentInquiriesScreen() {
             title={
               <Text variant="t6-bold">
                 보낸 문의{' '}
-                {data.items.length > 0 && (
+                {items.length > 0 && (
                   <Text variant="t6-bold" color="neutralSubtle" tabular>
-                    {data.items.length}
+                    {items.length}
                   </Text>
                 )}
               </Text>
             }>
-            {data.items.length === 0 ? (
+            {items.length === 0 ? (
               <EmptyState
                 icon={Inbox}
                 title="아직 보낸 문의가 없어요"
@@ -81,7 +82,7 @@ export default function ParentInquiriesScreen() {
                 style={{ paddingVertical: space.x8 }}
               />
             ) : (
-              data.items.map((item, i) => (
+              items.map((item, i) => (
                 <Fragment key={item.id}>
                   {i > 0 && <Divider inset={space.x5} />}
                   <InquiryItem item={item} />

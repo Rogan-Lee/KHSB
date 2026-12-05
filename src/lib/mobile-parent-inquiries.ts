@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { channelLabel, GUIDE_LABEL } from "@/lib/guidance-request";
 import { MobileApiError } from "@/lib/mobile-auth";
 import { parseMobileBody, type ParentChildRef } from "@/lib/mobile-parent-services";
 import {
@@ -12,13 +13,16 @@ import { prisma } from "@/lib/prisma";
 // 학부모 앱 — 원장님께 문의. 운영진이 쓰는 학생별 소통 기록(Communication, PARENT_REQUEST)에
 // 그대로 쌓여 입퇴실·학생 상세 화면에서 확인(isChecked)된다. 운영진이 학생 지시로 바꿔 보내면
 // (src/lib/student-instructions.ts) 확인 처리되고, 그 지시 문장이 여기 목록에 함께 나온다. 목록은 이 학부모가 쓴 것만 보여 준다
-// (운영진이 전화 등으로 대신 적은 요청·전달사항은 내부 기록이라 노출하지 않는다).
+// (운영진이 전화 등으로 대신 적은 요청·전달사항은 내부 기록이라 노출하지 않는다). 단 운영진이 카카오톡·문자로 받은
+// 지도 요청을 이 학부모 앞으로 등록한 것(requesterId)은 학부모 본인의 글이라 함께 보여 준다.
+// 지도 요청(GUIDE)은 앱에서 "원장님께 문의"와 따로 떨어진 화면이다 — 같은 표에 "[지도 요청]" 머리말로 쌓인다.
 
 export const INQUIRY_KINDS = {
   CONSULT: "상담 요청",
   ATTENDANCE: "출결",
   STUDY: "학습",
   ETC: "기타",
+  GUIDE: GUIDE_LABEL,
 } as const;
 export type InquiryKind = keyof typeof INQUIRY_KINDS;
 
@@ -30,7 +34,7 @@ const PREFIX = /^\[([^\]]{1,10})\]\s*/;
 const DAILY_LIMIT = 10;
 
 const createSchema = z.object({
-  kind: z.enum(["CONSULT", "ATTENDANCE", "STUDY", "ETC"], {
+  kind: z.enum(["CONSULT", "ATTENDANCE", "STUDY", "ETC", "GUIDE"], {
     message: "문의 종류를 골라 주세요",
   }),
   content: z
@@ -59,9 +63,19 @@ async function parentDisplayName(authUserId: string, child: ParentChildRef) {
   return `${name && !name.includes("@") ? name : child.name} 학부모`;
 }
 
-export async function listParentInquiries(authUserId: string, child: ParentChildRef) {
+export async function listParentInquiries(
+  authUserId: string,
+  child: ParentChildRef,
+  /** guideOnly — 지도 요청 화면용 (지도 요청만) */
+  opts: { guideOnly?: boolean } = {},
+) {
   const rows = await prisma.communication.findMany({
-    where: { studentId: child.id, type: "PARENT_REQUEST", createdById: authUserId },
+    where: {
+      studentId: child.id,
+      type: "PARENT_REQUEST",
+      OR: [{ createdById: authUserId }, { requesterId: authUserId }],
+      ...(opts.guideOnly ? { content: { startsWith: `[${GUIDE_LABEL}]` } } : {}),
+    },
     orderBy: { createdAt: "desc" },
     take: 50,
     select: {
@@ -70,11 +84,12 @@ export async function listParentInquiries(authUserId: string, child: ParentChild
       createdAt: true,
       isChecked: true,
       checkedAt: true,
+      channel: true,
       // 이 요청으로 학생에게 보낸 지시 — 학부모는 문장을 그대로 본다 (원장 결정 2026-11-16)
       instructions: {
         where: { sentAt: { not: null } },
         orderBy: { sentAt: "asc" },
-        select: { content: true, sentAt: true, ackedAt: true },
+        select: { content: true, sentAt: true, ackedAt: true, resultNote: true, resultAt: true },
       },
     },
   });
@@ -90,10 +105,14 @@ export async function listParentInquiries(authUserId: string, child: ParentChild
         createdAt: r.createdAt.toISOString(),
         checked: r.isChecked,
         checkedAt: r.checkedAt?.toISOString() ?? null,
+        /** 운영진이 대신 등록한 요청이면 받은 경로("카카오톡"·"문자"·"전화") — 앱에서 직접 쓴 글은 null */
+        channel: channelLabel(r.channel),
         instructions: r.instructions.map((i) => ({
           content: i.content,
           sentAt: i.sentAt!.toISOString(),
           ackedAt: i.ackedAt?.toISOString() ?? null,
+          /** 지시한 뒤의 결과 — 직원 이름은 내보내지 않는다 */
+          result: i.resultNote ? { note: i.resultNote, at: i.resultAt?.toISOString() ?? null } : null,
         })),
       };
     }),

@@ -85,7 +85,7 @@ export default function StaffInstructionsScreen() {
             {sent.map((item, i) => (
               <Fragment key={item.id}>
                 {i > 0 ? <Divider /> : null}
-                <InstructionItem item={item} showStudent />
+                <InstructionItem item={item} showStudent onChanged={reload} />
               </Fragment>
             ))}
           </Stack>
