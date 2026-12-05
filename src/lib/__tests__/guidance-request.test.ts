@@ -88,6 +88,13 @@ describe("학부모 답장 글", () => {
     expect(done).toContain("김민준 학생은 12월 5일 오후 5:02에 확인했습니다.");
     expect(done).toContain("이후 경과: 이번 주는 매일 보관함에 넣었어요.");
   });
+
+  it("자정·정오와 날짜가 넘어가는 시각도 한국 시간으로 적는다", () => {
+    const at = (iso: string) => buildParentReplyText({ ...input, sentAt: new Date(iso) }).split("\n")[1];
+    expect(at("2026-12-05T15:00:00Z")).toContain("12월 6일 오전 12:00에");
+    expect(at("2026-12-05T03:05:00Z")).toContain("12월 5일 오후 12:05에");
+    expect(at("2026-12-31T16:30:00Z")).toContain("1월 1일 오전 1:30에");
+  });
 });
 
 describe("머리말·경로", () => {

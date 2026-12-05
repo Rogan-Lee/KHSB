@@ -72,14 +72,15 @@ export function isReplyDue(item: {
   return [item.ackedAt, item.resultAt].some((at) => at != null && at.getTime() > replied);
 }
 
+/**
+ * "12월 5일 오후 4:40" (한국 시간). toLocaleString("ko-KR") 은 실행 환경의 ICU 판에 따라 "PM 4:40" 으로도 나와서
+ * (CI 에서 확인) 직접 만든다 — 한국은 서머타임이 없어 UTC+9 고정이다.
+ */
 function kstLabel(at: Date) {
-  return at.toLocaleString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const kst = new Date(at.getTime() + 9 * 3_600_000);
+  const hour = kst.getUTCHours();
+  const minute = String(kst.getUTCMinutes()).padStart(2, "0");
+  return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 ${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}:${minute}`;
 }
 
 /**
